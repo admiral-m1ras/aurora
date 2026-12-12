@@ -58,8 +58,13 @@ export class WaveRun {
       surface: 0, // попали в планету вне овалов
       escaped: 0,
       hits: 0,
+      totalBy: [0, 0, 0],
     };
-    for (const p of sp) this.score.totalEnergy += 0.5 * SPECIES[p.sp].m * (p.vx * p.vx + p.vy * p.vy + p.vz * p.vz);
+    for (const p of sp) {
+      const e = 0.5 * SPECIES[p.sp].m * (p.vx * p.vx + p.vy * p.vy + p.vz * p.vz);
+      this.score.totalEnergy += e;
+      this.score.totalBy[p.sp] += e;
+    }
     this.colliders = [{ tag: 'planet', c: [0, 0, 0], r: this.planet.R }];
     this._event = (tag, i) => this.handleEvent(tag, i);
   }
@@ -114,6 +119,10 @@ export function evaluate(level, score, layout, final) {
     if (g.pole === 'north') value = score.north / T;
     else if (g.pole === 'south') value = score.south / T;
     else value = (score.north + score.south) / T;
+  } else if (g.type === 'split') {
+    // протоны — на север, электроны — на юг; считается худший из двух
+    const tp = score.totalBy[0] || 1, te = score.totalBy[1] || 1;
+    value = Math.min(score.northBy[0] / tp, score.southBy[1] / te);
   }
   const progress = value / g.target;
   const win = value >= g.target;

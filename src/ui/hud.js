@@ -45,7 +45,7 @@ export function createHud(root, actions) {
   let toastTimer = 0;
   return {
     setLevel(level) {
-      info.querySelector('.num').textContent = `${level.id}.`;
+      info.querySelector('.num').textContent = level.sandbox ? '' : `${level.id}.`;
       info.querySelector('.name').textContent = level.name;
       info.querySelector('.goal').textContent = level.text;
       info.querySelector('.hint').textContent = level.hint ?? '';
@@ -54,6 +54,8 @@ export function createHud(root, actions) {
       const scale = g.high * 1.25;
       meter.querySelector('.mark').style.left = `${(g.target / scale) * 100}%`;
       meter.querySelector('.mark.high').style.left = `${(g.high / scale) * 100}%`;
+      meter.querySelectorAll('.mark').forEach((m) => m.classList.toggle('hidden', !!level.sandbox));
+      this.sandbox = !!level.sandbox;
       this.scale = scale;
       result.classList.add('hidden');
     },
@@ -70,7 +72,7 @@ export function createHud(root, actions) {
     setProgress(res, alive) {
       const pct = Math.min(1, res.value / this.scale) * 100;
       meter.querySelector('.fill').style.width = `${pct}%`;
-      meter.querySelector('.m-val').textContent = `${Math.round(res.value * 100)}% из ${Math.round(this.levelTarget * 100)}%`;
+      meter.querySelector('.m-val').textContent = this.sandbox ? `${Math.round(res.value * 100)}%` : `${Math.round(res.value * 100)}% из ${Math.round(this.levelTarget * 100)}%`;
       meter.querySelector('.s-alive').textContent = alive;
       meter.querySelector('.s-loss').textContent = `${Math.round(res.lossFrac * 100)}%`;
     },

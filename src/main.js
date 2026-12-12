@@ -2,7 +2,7 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import './ui/style.css';
-import { LEVELS } from './game/levels.js';
+import { LEVELS, LEVEL_BY_ID, SANDBOX } from './game/levels.js';
 import { PLANETS } from './game/planets.js';
 import { WaveRun, evaluate, PHYS_DT, FIELD_UNITS } from './game/wave.js';
 import { LevelState, loadProgress, saveProgress } from './game/state.js';
@@ -148,6 +148,12 @@ function boot() {
   function finishWave() {
     phase = 'done';
     const res = evaluate(level, wave.score, st.layout, true);
+    if (level.sandbox) {
+      const T = wave.score.totalEnergy || 1;
+      hud.toast(`Волна прошла: север ${Math.round((wave.score.north / T) * 100)}%, юг ${Math.round((wave.score.south / T) * 100)}%. R — ещё раз`);
+      syncToggles();
+      return;
+    }
     if (res.win) {
       const prev = progress.stars[level.id] ?? 0;
       if (res.stars > prev) { progress.stars[level.id] = res.stars; saveProgress(progress); }
@@ -159,7 +165,7 @@ function boot() {
 
   function nextLevel() {
     const idx = LEVELS.indexOf(level);
-    if (idx < LEVELS.length - 1) loadLevel(LEVELS[idx + 1]);
+    if (idx >= 0 && idx < LEVELS.length - 1) loadLevel(LEVELS[idx + 1]);
   }
 
   function editable() {
@@ -347,7 +353,9 @@ function boot() {
     cam(p, t) { camera.position.set(...p); controls.target.set(...t); },
     get phase() { return phase; }, get st() { return st; }, get wave() { return wave; }, startWave, restart, layoutChanged, togglePredict, toggleLines, flyTo, renderer };
 
-  loadLevel(LEVELS[0]);
+  const params = new URLSearchParams(location.search);
+  const startLevel = params.has('sandbox') ? SANDBOX : LEVEL_BY_ID[+params.get('level')] ?? LEVELS[0];
+  loadLevel(startLevel);
   requestAnimationFrame(frame);
 }
 

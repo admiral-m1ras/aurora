@@ -20,3 +20,25 @@ export const LEVELS = [
 ];
 
 export const LEVEL_BY_ID = Object.fromEntries(LEVELS.map((l) => [l.id, l]));
+
+/** Песочница: без цели, все три вида частиц, большой бюджет. */
+export const SANDBOX = {
+  id: 'sandbox',
+  name: 'Песочница',
+  planet: 'earth',
+  sandbox: true,
+  goal: { type: 'aurora', pole: 'both', target: 1, high: 1 },
+  text: 'Без цели. В пучке протоны, электроны и ядра гелия. Посмотри, как одна раскладка по-разному гнёт разные частицы.',
+  hint: 'Протон — оранжевый круг, электрон — голубой ромб, ядро гелия — розовое кольцо.',
+  budget: { modules: 6, strength: 12, par: 6 },
+  wave: {
+    duration: 4,
+    source: { x: -14, y: 2.5, z: 0, radius: 0.35 },
+    groups: [
+      { species: 'proton', count: 120, speed: 5 },
+      { species: 'electron', count: 120, speed: 20 },
+      { species: 'helium', count: 60, speed: 5 },
+    ],
+  },
+  solution: [],
+};
