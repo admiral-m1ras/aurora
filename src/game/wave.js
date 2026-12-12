@@ -4,10 +4,11 @@ import { ParticleSim, SPECIES, SPECIES_ID, mulberry32, kinetic } from '../physic
 import { buildField, magLatitude, magLongitude } from '../physics/fields.js';
 import { modulesFromLayout } from './slots.js';
 import { PLANETS } from './planets.js';
+import { TUNING } from './config.js';
 
 export const PHYS_DT = 1 / 120;
 export const OVAL_LAT = 65; // полярный овал: магнитная широта выше 65°
-export const FIELD_UNITS = { bUnit: 1.6, eUnit: 3 };
+export const FIELD_UNITS = { bUnit: TUNING.bUnit, eUnit: TUNING.eUnit };
 
 /** Расписание: заранее вычисленный список частиц волны. */
 export function makeSchedule(wave, seed = 1) {
@@ -59,13 +60,17 @@ export class WaveRun {
       escaped: 0,
       hits: 0,
       totalBy: [0, 0, 0],
+      protected: 0, // энергия, попавшая в то, что надо защитить
+      satHits: 0,
     };
     for (const p of sp) {
       const e = 0.5 * SPECIES[p.sp].m * (p.vx * p.vx + p.vy * p.vy + p.vz * p.vz);
       this.score.totalEnergy += e;
       this.score.totalBy[p.sp] += e;
     }
-    this.colliders = [{ tag: 'planet', c: [0, 0, 0], r: this.planet.R }];
+    this.colliders = [{ tag: 'planet', c: [0, 0, 0], r: this.planet.hitR ?? this.planet.R }];
+    for (const sat of level.satellites ?? []) this.colliders.push({ tag: 'sat', c: sat.pos, r: sat.r });
+    this.protectPlanet = level.goal.type === 'shield' && level.goal.protect === 'atmosphere';
     this._event = (tag, i) => this.handleEvent(tag, i);
   }
 
@@ -87,9 +92,13 @@ export class WaveRun {
       const x = sim.pos[o], y = sim.pos[o + 1], z = sim.pos[o + 2];
       const lat = magLatitude(this.field, x, y, z);
       s.hits++;
+      if (this.protectPlanet) s.protected += e;
       if (lat >= OVAL_LAT) { s.north += e; s.northBy[sp] += e; this.onDeposit && this.onDeposit(0, magLongitude(this.field, x, y, z), e, sp); }
       else if (lat <= -OVAL_LAT) { s.south += e; s.southBy[sp] += e; this.onDeposit && this.onDeposit(1, magLongitude(this.field, x, y, z), e, sp); }
       else s.surface += e;
+    } else if (tag === 'sat') {
+      s.satHits++;
+      s.protected += e;
     } else {
       s.escaped += e;
     }
@@ -115,21 +124,37 @@ export function evaluate(level, score, layout, final) {
   const g = level.goal;
   const T = score.totalEnergy || 1;
   let value = 0;
-  if (g.type === 'aurora') {
+  if (g.type === 'aurora' && g.each) {
+    // каждый вид частиц по отдельности: считается худший
+    value = Infinity;
+    for (let sp = 0; sp < 3; sp++) {
+      const t = score.totalBy[sp];
+      if (!t) continue;
+      const got = g.pole === 'north' ? score.northBy[sp] : g.pole === 'south' ? score.southBy[sp] : score.northBy[sp] + score.southBy[sp];
+      value = Math.min(value, got / t);
+    }
+    if (value === Infinity) value = 0;
+  } else if (g.type === 'aurora' && g.pole === 'both' && g.balance) {
+    // оба полюса одинаково: считается более слабый
+    value = Math.min(score.north, score.south) / T * 2;
+  } else if (g.type === 'aurora') {
     if (g.pole === 'north') value = score.north / T;
     else if (g.pole === 'south') value = score.south / T;
     else value = (score.north + score.south) / T;
+  } else if (g.type === 'shield') {
+    value = score.protected / T;
   } else if (g.type === 'split') {
     // протоны — на север, электроны — на юг; считается худший из двух
     const tp = score.totalBy[0] || 1, te = score.totalBy[1] || 1;
     value = Math.min(score.northBy[0] / tp, score.southBy[1] / te);
   }
-  const progress = value / g.target;
-  const win = value >= g.target;
+  const lower = g.type === 'shield'; // для щита чем меньше, тем лучше
+  const progress = lower ? (final ? 1 : 0) : value / g.target;
+  const win = lower ? value <= g.target : value >= g.target;
   const lossFrac = score.surface / T;
   const stars = !final || !win ? 0 : 1
     + (layout.length <= level.budget.par ? 1 : 0)
-    + (value >= g.high ? 1 : 0);
+    + ((lower ? value <= g.high : value >= g.high) ? 1 : 0);
   return { value, progress, win, lossFrac, stars, final };
 }
 
