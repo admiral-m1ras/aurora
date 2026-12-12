@@ -2,28 +2,31 @@
 // призрачными пунктирными линиями. Подсказка, а не победа.
 import * as THREE from 'three';
 import { ParticleSim, SPECIES_ID } from '../physics/sim.js';
-import { PHYS_DT } from '../game/wave.js';
+import { PHYS_DT, beamBasis, levelColliders } from '../game/wave.js';
 import { SPECIES_COLORS } from './particles.js';
 
-export function computePrediction(level, field, sign, R) {
+export function computePrediction(level, field, sign, planet) {
   const src = level.wave.source;
+  const { d, u, w } = beamBasis(src);
+  const colliders = levelColliders(level, planet);
   const offsets = [[0, 0], [1, 0], [-1, 0], [0, 1], [0, -1]];
   const result = [];
   const sim = new ParticleSim(64);
   const seen = new Set();
   for (const g of level.wave.groups) {
-    const key = `${g.species}:${g.speed}:${g.y ?? ''}:${g.z ?? ''}`;
+    const key = `${g.species}:${g.speed}:${g.x ?? ''}:${g.y ?? ''}:${g.z ?? ''}`;
     if (seen.has(key)) continue;
     seen.add(key);
     const sp = SPECIES_ID[g.species];
     for (const [a, b] of offsets) {
-      const y = (g.y ?? src.y) + a * src.radius * 0.7;
-      const z = (g.z ?? src.z) + b * src.radius * 0.7;
+      const k0 = src.radius * 0.7;
+      const x = (g.x ?? src.x) + (a * u[0] + b * w[0]) * k0;
+      const y = (g.y ?? src.y) + (a * u[1] + b * w[1]) * k0;
+      const z = (g.z ?? src.z) + (a * u[2] + b * w[2]) * k0;
       sim.reset();
-      const i = sim.spawn(sp, src.x, y, z, g.speed, 0, 0);
-      const pts = [src.x, y, z];
+      const i = sim.spawn(sp, x, y, z, g.speed * d[0], g.speed * d[1], g.speed * d[2]);
+      const pts = [x, y, z];
       let end = null;
-      const colliders = [{ tag: 'planet', c: [0, 0, 0], r: R }];
       for (let k = 0; k < 120 * 9 && sim.alive[i]; k++) {
         sim.step(PHYS_DT, field, sign, colliders, (tag) => { end = tag; });
         if (k % 2 === 0 || !sim.alive[i]) pts.push(sim.pos[i * 3], sim.pos[i * 3 + 1], sim.pos[i * 3 + 2]);

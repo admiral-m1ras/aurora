@@ -2,6 +2,7 @@
 import * as THREE from 'three';
 import { SLOTS, MODULE_RADIUS } from '../game/slots.js';
 import { AXES } from '../physics/fields.js';
+import { keyOf } from '../game/state.js';
 
 const shellVert = /* glsl */ `
 varying vec3 vN; varying vec3 vW;
@@ -55,7 +56,7 @@ export function createModuleView() {
   group.add(modGroup);
   const sphereGeo = new THREE.SphereGeometry(MODULE_RADIUS, 40, 28);
   const coreGeo = new THREE.SphereGeometry(MODULE_RADIUS * 0.7, 28, 20);
-  const views = new Map(); // slot -> object
+  const views = new Map(); // ключ модуля (keyOf) -> объект
 
   function buildModule(m, ghost = false) {
     const g = new THREE.Group();
@@ -67,19 +68,25 @@ export function createModuleView() {
     }));
     const core = new THREE.Mesh(coreGeo, new THREE.MeshBasicMaterial({ color, wireframe: true, transparent: true, opacity: 0.06, depthWrite: false }));
     g.add(shell, core);
+    if (m.kind === 'E') {
+      // электрический модуль чуть меньше магнитного: оба видны, если стоят в одном слоте
+      shell.scale.setScalar(0.9);
+      core.scale.setScalar(0.9);
+    }
     const arrows = new THREE.Group();
     const n = m.strength;
     const offs = n === 1 ? [[0, 0]] : n === 2 ? [[-0.22, 0], [0.22, 0]] : [[0, 0.25], [-0.22, -0.13], [0.22, -0.13]];
     for (const [ox, oz] of offs) {
-      const a = makeArrow(color, 1.1);
+      const a = makeArrow(color, m.kind === 'E' ? 0.9 : 1.1);
       a.position.set(ox, 0, oz);
       arrows.add(a);
     }
     const dir = new THREE.Vector3(...AXES[m.axis].v);
     arrows.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), dir);
     g.add(arrows);
-    g.userData = { shell, arrows, slot: m.slot };
+    g.userData = { shell, arrows, slot: m.slot, kind: m.kind ?? 'B' };
     shell.userData.slot = m.slot;
+    shell.userData.kind = m.kind ?? 'B';
     if (ghost) g.traverse((o) => { if (o.material && o.material.opacity !== undefined) o.material.opacity *= 0.5; });
     return g;
   }
@@ -103,9 +110,10 @@ export function createModuleView() {
       for (const m of layout) {
         const v = buildModule(m);
         v.position.set(...slotPos(m.slot));
-        if (m.slot === selected) v.userData.shell.material.uniforms.color.value.lerp(COLOR_SEL, 0.55);
+        const key = keyOf(m.slot, m.kind ?? 'B');
+        if (key === selected) v.userData.shell.material.uniforms.color.value.lerp(COLOR_SEL, 0.55);
         modGroup.add(v);
-        views.set(m.slot, v);
+        views.set(key, v);
       }
     },
     setGhost(m, pos) {

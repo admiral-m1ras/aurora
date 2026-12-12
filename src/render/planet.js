@@ -1,4 +1,4 @@
-// Процедурная Земля: поверхность, облака, атмосфера со свечением по Френелю.
+// Процедурные планеты: Земля, Марс, газовые и ледяные гиганты, кольца Сатурна; атмосфера по Френелю.
 import * as THREE from 'three';
 import { NOISE } from './glsl.js';
 
@@ -123,6 +123,78 @@ void main() {
   gl_FragColor = vec4(col, a * (0.15 + 0.85 * day));
 }`;
 
+
+// Газовый или ледяной гигант: полосы по широте, завихрения на их границах, пятно-вихрь.
+const gasFrag = /* glsl */ `
+uniform vec3 sunDir;
+uniform float time;
+uniform vec3 c0; uniform vec3 c1; uniform vec3 c2; uniform vec3 c3;
+uniform float bands; uniform float turb; uniform float spot; uniform float bright;
+varying vec3 vObj;
+varying vec3 vN;
+varying vec3 vW;
+${NOISE}
+void main() {
+  vec3 p = normalize(vObj);
+  float lat = p.y;
+  // завихрения: сдвигаем широту шумом, сильнее на границах полос
+  float w = fbm(vec3(p.x * 3.0 + time * 0.01, p.y * 9.0, p.z * 3.0)) - 0.5;
+  float sw = fbm(p * 14.0 + vec3(time * 0.02, 0.0, 0.0)) - 0.5;
+  float y = lat + turb * (0.07 * w + 0.025 * sw);
+  float b = y * bands;
+  float t1 = 0.5 + 0.5 * sin(b * 3.14159);
+  float t2 = 0.5 + 0.5 * sin(b * 1.7 + 1.3);
+  vec3 col = mix(c0, c1, smoothstep(0.25, 0.75, t1));
+  col = mix(col, c2, smoothstep(0.6, 0.95, t2) * 0.7);
+  col = mix(col, c3, smoothstep(0.75, 1.0, abs(lat)) * 0.6);
+  col *= 0.92 + 0.16 * fbm(vec3(p.x * 6.0, p.y * 40.0, p.z * 6.0));
+  // большое пятно-вихрь в южном полушарии
+  if (spot > 0.5) {
+    vec3 sc = normalize(vec3(-0.75, -0.36, 0.55));
+    vec3 dd = p - sc;
+    float e = length(vec2(dot(dd, normalize(cross(vec3(0.0, 1.0, 0.0), sc))) * 0.55, dd.y));
+    float sm = 1.0 - smoothstep(0.06, 0.11, e);
+    float sw2 = 0.5 + 0.5 * sin(e * 90.0 - atan(dd.y, dd.x) * 2.0);
+    col = mix(col, c3 * 1.25 * (0.8 + 0.2 * sw2), sm * 0.85);
+  }
+  vec3 N = normalize(vN);
+  float nd = dot(N, sunDir);
+  float day = smoothstep(-0.1, 0.25, nd);
+  vec3 lit = col * bright * (0.025 + max(nd, 0.0));
+  // потемнение к краю диска
+  vec3 V = normalize(cameraPosition - vW);
+  lit *= 0.55 + 0.45 * pow(max(dot(N, V), 0.0), 0.35);
+  gl_FragColor = vec4(lit * day + col * 0.01, 1.0);
+}`;
+
+// Кольца: плотность по радиусу (с делением Кассини) и тень планеты.
+const ringVert = /* glsl */ `
+varying vec3 vW; varying vec3 vL;
+void main() { vL = position; vec4 w = modelMatrix * vec4(position, 1.0); vW = w.xyz; gl_Position = projectionMatrix * viewMatrix * w; }`;
+const ringFrag = /* glsl */ `
+uniform vec3 sunDir; uniform float inner; uniform float outer;
+varying vec3 vW; varying vec3 vL;
+${NOISE}
+void main() {
+  float r = length(vL.xy);
+  float u = (r - inner) / (outer - inner);
+  if (u < 0.0 || u > 1.0) discard;
+  float dens = 0.35 + 0.65 * vnoise(vec3(r * 60.0, 0.0, 0.0));
+  dens *= 0.6 + 0.4 * vnoise(vec3(r * 9.0, 1.0, 0.0));
+  dens *= smoothstep(0.0, 0.06, u) * (1.0 - smoothstep(0.93, 1.0, u));
+  // деление Кассини около 1,95–2,03 радиуса Сатурна
+  dens *= 1.0 - 0.85 * (smoothstep(1.93, 1.95, r) - smoothstep(2.02, 2.04, r));
+  // внутреннее кольцо C прозрачнее
+  dens *= mix(0.35, 1.0, smoothstep(1.48, 1.55, r));
+  vec3 col = mix(vec3(0.75, 0.66, 0.5), vec3(0.95, 0.88, 0.72), vnoise(vec3(r * 25.0, 3.0, 0.0)));
+  // тень планеты: точка за планетой относительно Солнца
+  vec3 P = vW;
+  float along = dot(P, sunDir);
+  float perp = length(P - along * sunDir);
+  float shadow = (along < 0.0 && perp < 1.0) ? 0.08 : 1.0;
+  gl_FragColor = vec4(col * dens * shadow * 0.9, dens * 0.85);
+}`;
+
 const atmoFrag = /* glsl */ `
 uniform vec3 sunDir;
 uniform vec3 color;
@@ -149,10 +221,35 @@ export function createPlanet(def) {
 
   const geo = new THREE.SphereGeometry(def.R, 128, 96);
   const isEarth = def.key === 'earth';
-  const surface = new THREE.Mesh(geo, new THREE.ShaderMaterial({
-    uniforms, vertexShader: surfaceVert, fragmentShader: isEarth ? earthFrag : marsFrag,
-  }));
+  const isGiant = def.style === 'gas' || def.style === 'ice';
+  let surfaceMat;
+  if (isGiant) {
+    const pal = def.palette;
+    surfaceMat = new THREE.ShaderMaterial({
+      uniforms: {
+        ...uniforms,
+        c0: { value: new THREE.Vector3(...pal[0]) }, c1: { value: new THREE.Vector3(...pal[1]) },
+        c2: { value: new THREE.Vector3(...pal[2]) }, c3: { value: new THREE.Vector3(...pal[3]) },
+        bands: { value: def.bands ?? 6 }, bright: { value: def.brightness ?? 0.5 }, turb: { value: def.style === 'ice' ? 0.35 : 1 }, spot: { value: def.spot ? 1 : 0 },
+      },
+      vertexShader: surfaceVert, fragmentShader: gasFrag,
+    });
+  } else {
+    surfaceMat = new THREE.ShaderMaterial({ uniforms, vertexShader: surfaceVert, fragmentShader: isEarth ? earthFrag : marsFrag });
+  }
+  const surface = new THREE.Mesh(geo, surfaceMat);
   spin.add(surface);
+
+  if (def.rings) {
+    const { inner, outer } = def.rings;
+    const ring = new THREE.Mesh(new THREE.RingGeometry(inner, outer, 256, 1), new THREE.ShaderMaterial({
+      uniforms: { sunDir: uniforms.sunDir, inner: { value: inner }, outer: { value: outer } },
+      vertexShader: ringVert, fragmentShader: ringFrag,
+      transparent: true, depthWrite: false, side: THREE.DoubleSide,
+    }));
+    ring.rotation.x = -Math.PI / 2; // в плоскости экватора y = 0
+    group.add(ring);
+  }
 
   let clouds = null;
   if (isEarth) {
@@ -163,9 +260,9 @@ export function createPlanet(def) {
     spin.add(clouds);
   }
 
-  const atmoColor = isEarth ? new THREE.Color(0.3, 0.6, 1.0) : new THREE.Color(0.9, 0.55, 0.4);
-  const atmo = new THREE.Mesh(new THREE.SphereGeometry(def.R * (isEarth ? 1.045 : 1.03), 96, 64), new THREE.ShaderMaterial({
-    uniforms: { sunDir: uniforms.sunDir, color: { value: atmoColor }, power: { value: isEarth ? 3.2 : 4.5 } },
+  const atmoColor = def.atmo ? new THREE.Color(...def.atmo) : isEarth ? new THREE.Color(0.3, 0.6, 1.0) : new THREE.Color(0.9, 0.55, 0.4);
+  const atmo = new THREE.Mesh(new THREE.SphereGeometry(def.R * (isEarth ? 1.045 : isGiant ? 1.035 : 1.03), 96, 64), new THREE.ShaderMaterial({
+    uniforms: { sunDir: uniforms.sunDir, color: { value: atmoColor }, power: { value: isEarth ? 3.2 : isGiant ? 3.8 : 4.5 } },
     vertexShader: surfaceVert, fragmentShader: atmoFrag,
     transparent: true, blending: THREE.AdditiveBlending, depthWrite: false,
   }));

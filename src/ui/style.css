@@ -88,3 +88,19 @@ button.big { font-size: 18px; padding: 12px 22px; }
 .multi .meter { margin-bottom: 8px; }
 .meter .fill.bad { background: linear-gradient(90deg, #ff9a6b, #ff5a7a); }
 .icon-btn { position: absolute; top: 14px; min-height: 40px; }
+
+/* --- этап C: рычаг «Знак силы», переключатель вида модуля, режим показа */
+.formula { transition: box-shadow 0.3s, border-color 0.3s; }
+.formula.flipped { border-color: var(--bad); box-shadow: 0 0 18px rgba(255, 107, 129, 0.45); }
+.formula .flipped { color: var(--bad); }
+button.lever { position: relative; overflow: hidden; border-color: #ff9ab0; }
+button.lever.on { background: rgba(255, 74, 138, 0.22); border-color: var(--bad); box-shadow: 0 0 0 1px var(--bad) inset; }
+button.lever.cooling::after { content: ''; position: absolute; left: 0; bottom: 0; height: 3px; width: var(--cd, 0%); background: var(--warn); }
+.t-effect { color: var(--accent); font-size: 13px; max-width: 320px; }
+#ui > .demo-badge, #ui > .flip-flash { pointer-events: none; }
+.demo-badge { position: absolute; left: 50%; bottom: 74px; transform: translateX(-50%); padding: 4px 12px; border-radius: 999px; background: rgba(255, 179, 107, 0.15); border: 1px solid var(--warn); color: var(--warn); font-size: 13px; letter-spacing: 1px; pointer-events: none; }
+.flip-flash { position: absolute; inset: 0; pointer-events: none; opacity: 0; }
+.flip-flash.neg { background: radial-gradient(circle at 50% 50%, rgba(255, 74, 138, 0) 30%, rgba(255, 74, 138, 0.35) 100%); }
+.flip-flash.pos { background: radial-gradient(circle at 50% 50%, rgba(102, 204, 255, 0) 30%, rgba(102, 204, 255, 0.3) 100%); }
+.flip-flash.go { animation: flipflash 0.9s ease-out; }
+@keyframes flipflash { 0% { opacity: 1; } 100% { opacity: 0; } }

@@ -8,6 +8,9 @@ export const SPECIES_COLORS = [
   [1.0, 0.35, 0.75], // гелий — розовый
 ];
 const SPECIES_SIZE = [0.16, 0.10, 0.22];
+// при перевёрнутом законе цвета меняются: протон и электрон обмениваются цветом, гелий — в дополнительный.
+// Форма остаётся прежней, чтобы вид частицы всё равно читался.
+export const SPECIES_COLORS_FLIPPED = [SPECIES_COLORS[1], SPECIES_COLORS[0], [0.35, 1.0, 0.55]];
 
 export function createParticleView(capacity, trailSlots = 160, trailLen = 28) {
   const group = new THREE.Group();
@@ -83,6 +86,7 @@ export function createParticleView(capacity, trailSlots = 160, trailLen = 28) {
   const slotFade = new Int32Array(trailSlots); // >0 — трасса догорает после гибели частицы
   const particleSlot = new Int32Array(capacity).fill(-1);
   let colorSign = 1;
+  let palette = SPECIES_COLORS;
 
   function track(i, sim) {
     for (let s = 0; s < trailSlots; s++) {
@@ -144,7 +148,7 @@ export function createParticleView(capacity, trailSlots = 160, trailLen = 28) {
     for (let s = 0; s < trailSlots; s++) {
       const f = filled[s];
       if (f < 2) continue;
-      const c = SPECIES_COLORS[slotSpecies[s]];
+      const c = palette[slotSpecies[s]];
       for (let k = 0; k < f - 1; k++) {
         const a = (s * trailLen + ((head[s] - k + trailLen) % trailLen)) * 3;
         const b = (s * trailLen + ((head[s] - k - 1 + trailLen) % trailLen)) * 3;
@@ -166,5 +170,11 @@ export function createParticleView(capacity, trailSlots = 160, trailLen = 28) {
     group, track, untrack, update, clear,
     setScale(h) { uniforms.scale.value = h; },
     get colorSign() { return colorSign; },
+    /** Знак силы: при −1 цвета точек и трасс меняются. */
+    setSign(sign) {
+      colorSign = sign;
+      palette = sign > 0 ? SPECIES_COLORS : SPECIES_COLORS_FLIPPED;
+      palette.forEach((c, k) => uniforms.colors.value[k].set(...c));
+    },
   };
 }

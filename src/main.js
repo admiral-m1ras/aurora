@@ -4,8 +4,8 @@ import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import './ui/style.css';
 import { LEVELS, LEVEL_BY_ID, SANDBOX } from './game/levels.js';
 import { PLANETS } from './game/planets.js';
-import { WaveRun, evaluate, PHYS_DT, FIELD_UNITS } from './game/wave.js';
-import { LevelState, loadProgress, saveProgress } from './game/state.js';
+import { WaveRun, evaluate, PHYS_DT, FIELD_UNITS, emptyScore, selectorValues, partValues } from './game/wave.js';
+import { LevelState, loadProgress, saveProgress, keyOf } from './game/state.js';
 import { SLOT_BY_ID, modulesFromLayout } from './game/slots.js';
 import { measure } from './game/lab.js';
 import { buildField } from './physics/fields.js';
@@ -21,12 +21,15 @@ import { computePrediction, createPredictionView } from './render/predict.js';
 import { createSatellites } from './render/satellites.js';
 import { createLabView } from './render/labview.js';
 import { createPost } from './render/post.js';
+import { createGate } from './render/gate.js';
+import { createShockwave } from './render/shockwave.js';
 import { createHud } from './ui/hud.js';
 import { createMenus } from './ui/menu.js';
 import { createLabPanel } from './ui/lab.js';
 import { createAudio } from './audio/audio.js';
 
 const SUN_POS = new THREE.Vector3(-20, 0, 0);
+const LEVER_COOLDOWN = 2.5; // секунд между переворотами закона
 
 function hasWebGL2() {
   try { return !!document.createElement('canvas').getContext('webgl2'); } catch { return false; }
@@ -72,6 +75,10 @@ function boot() {
   scene.add(satellites.group);
   const labView = createLabView();
   scene.add(labView.group);
+  const gate = createGate();
+  scene.add(gate.group);
+  const shock = createShockwave();
+  scene.add(shock.group);
 
   const progress = loadProgress();
   const ui = document.getElementById('ui');
@@ -85,6 +92,9 @@ function boot() {
   let hoverSlot = null, hoverModule = null, previewKey = '';
   let acc = 0, simSteps = 0, auroraLit = false;
   let labUid = 0, labIdx = -1;
+  let leverCd = 0, announced = new Set();
+  const params = new URLSearchParams(location.search);
+  let demo = params.has('demo');
 
   const hud = createHud(ui, {
     click: () => audio.click(),
@@ -92,6 +102,8 @@ function boot() {
     predict: () => togglePredict(),
     slow: () => toggleSlow(),
     lines: () => toggleLines(),
+    lever: () => flipSign(),
+    kind: (k) => setKind(k),
     restart: () => restart(),
     next: () => nextLevel(),
     levels: () => openLevels(),
@@ -135,9 +147,11 @@ function boot() {
     const g = lv.goal;
     const north = (g.type === 'aurora' && g.pole !== 'south') || g.type === 'split';
     const south = (g.type === 'aurora' && g.pole !== 'north') || g.type === 'split';
-    aurora.setTargets(north && planetDef.B0 > 0, south && planetDef.B0 > 0);
+    const north2 = north || !!g.parts?.some((p) => p.pole === 'north');
+    aurora.setTargets(north2 && planetDef.B0 > 0, south && planetDef.B0 > 0);
     scene.add(aurora.group);
     satellites.set(lv.satellites);
+    gate.set(lv.gate);
     hud.setLevel(lv);
     closeLab();
     restart();
@@ -150,8 +164,14 @@ function boot() {
     hud.setVisible(true);
     moduleView.setSlotsVisible(true);
     loadLevel(lv);
+    if (demo && !lv.sandbox) {
+      // режим показа: готовая раскладка уровня, можно сразу пускать волну
+      placeList(lv.demo ?? lv.solution);
+      st.selected = null;
+      layoutChanged();
+    }
     flyTo('side');
-    hud.toast(lv.sandbox ? 'Песочница: ставь модули и запускай волну' : `Уровень ${lv.id}: ${lv.name}`, 2200);
+    hud.toast(lv.sandbox ? 'Песочница: ставь модули и запускай волну' : `Уровень ${lv.id}: ${lv.name}${demo ? ' · раскладка готова, Пробел — волна' : ''}`, 2200);
     try { history.replaceState(null, '', lv.sandbox ? '?sandbox' : `?level=${lv.id}`); } catch { /* file:// */ }
   }
 
@@ -161,7 +181,7 @@ function boot() {
     lab.hide();
     // ролик: уровень 1 с эталонным решением, волны идут сами
     loadLevel(LEVELS[0]);
-    for (const m of LEVELS[0].solution) { st.draft.axis = m.axis; st.draft.strength = m.strength; st.place(m.slot); }
+    placeList(LEVELS[0].solution);
     st.selected = null;
     layoutChanged();
     moduleView.setSlotsVisible(false);
@@ -177,12 +197,19 @@ function boot() {
   function openDossier() { menus.showDossier(planetDef.key); }
 
   function currentModules() { return modulesFromLayout(st.layout); }
+  function placeList(list) {
+    for (const m of list) {
+      st.draft.axis = m.axis; st.draft.strength = m.strength; st.draft.kind = m.kind ?? 'B';
+      st.place(m.slot);
+    }
+    st.draft.kind = 'B';
+  }
 
   function layoutChanged() {
     field = buildField(planetDef, currentModules(), FIELD_UNITS);
     moduleView.setLayout(st.layout, st.selected, (id) => SLOT_BY_ID[id].pos);
     if (showLines) fieldLines.rebuild(field, currentModules(), planetDef.R, planetDef.patches);
-    hud.setBudget(st);
+    hud.setBudget(st, sign);
     previewKey = '';
     updateGhost();
   }
@@ -190,19 +217,19 @@ function boot() {
   function restart() {
     phase = 'edit';
     wave = null;
+    setSignQuiet(1);
     sim.reset();
     particleView.clear();
     aurora.reset();
     satellites.reset();
+    gate.reset();
     planet.setAtmosphere(1);
     hud.hideResult();
     closeLab();
     layoutChanged();
-    hud.setProgress(emptyScore(), 0);
+    hud.setProgress(emptyScore(level), 0);
     syncToggles();
   }
-
-  function emptyScore() { return { totalEnergy: 1, north: 0, south: 0, surface: 0, escaped: 0, northBy: [0, 0, 0], southBy: [0, 0, 0], totalBy: [1, 1, 1], protected: 0 }; }
 
   function startWave() {
     if (phase === 'running') return;
@@ -211,13 +238,16 @@ function boot() {
     particleView.clear();
     aurora.reset();
     satellites.reset();
+    gate.reset();
     auroraLit = false;
+    announced = new Set();
     wave = new WaveRun(level, st.layout, {
       sim, sign,
       onSpawn: (i) => particleView.track(i, sim),
       onDeath: (tag, i) => {
         particleView.untrack(i);
         if (tag === 'sat') { const o = i * 3; satellites.hit(sim.pos[o], sim.pos[o + 1], sim.pos[o + 2]); }
+        if (tag === 'gate') gate.hit(!!level.wave.groups[sim.group[i]]?.good);
       },
       onDeposit: (pole, lon, e) => { aurora.deposit(pole, lon, e); if (mode === 'play') audio.ping(pole); },
     });
@@ -231,8 +261,13 @@ function boot() {
 
   function finishWave() {
     phase = 'done';
+    const flips = wave.flipCount;
+    setSignQuiet(1); // каждая попытка начинается с обычного закона
     if (mode === 'title') { setTimeout(() => { if (mode === 'title') startWave(); }, 1500); return; }
     const res = evaluate(level, wave.score, st.layout, true);
+    res.flips = flips;
+    if (level.goal.type === 'selector') res.bad = selectorValues(level, wave.score).bad;
+    if (level.goal.parts) res.storm = partValues(level, wave.score)[level.goal.parts.findIndex((p) => p.avoid)];
     if (level.sandbox) {
       const T = wave.score.totalEnergy || 1;
       hud.toast(`Волна прошла: север ${Math.round((wave.score.north / T) * 100)}%, юг ${Math.round((wave.score.south / T) * 100)}%. R — ещё раз`, 3500);
@@ -249,6 +284,17 @@ function boot() {
     syncToggles();
   }
 
+  function toggleDemo() {
+    demo = mode === 'title' ? true : !demo; // на заставке D всегда начинает показ
+    hud.setDemo(demo);
+    hud.toast(demo ? 'Режим показа: готовые раскладки, [ ] — соседний уровень' : 'Режим показа выключен', 2200);
+    if (demo && mode === 'title') startLevel(LEVEL_BY_ID[2]);
+    else if (demo && mode === 'play' && !level.sandbox && st.used === 0) startLevel(level);
+  }
+  function jumpLevel(step) {
+    const idx = Math.max(0, LEVELS.indexOf(level));
+    startLevel(LEVELS[(idx + step + LEVELS.length) % LEVELS.length]);
+  }
   function nextLevel() {
     const idx = LEVELS.indexOf(level);
     if (idx >= 0 && idx < LEVELS.length - 1) startLevel(LEVELS[idx + 1]);
@@ -274,6 +320,40 @@ function boot() {
     audio.tick();
     layoutChanged();
   }
+  function setKind(k) {
+    if (!st.allowE) return;
+    if (st.draft.kind !== k) st.toggleKind();
+    hud.toast(k === 'E' ? 'Электрический модуль: F = q·E, сила вдоль поля' : 'Магнитный модуль: F = q·v×B, сила поперёк поля и скорости');
+    layoutChanged();
+  }
+  function toggleKind() {
+    if (!st.allowE) { hud.toast('Электрические модули появятся на уровне 6'); return; }
+    setKind(st.draft.kind === 'E' ? 'B' : 'E');
+  }
+  /** Знак без эффектов: при перезапуске и в конце волны. */
+  function setSignQuiet(v) {
+    sign = v;
+    if (wave) wave.sign = v;
+    hud.setSign(v);
+    particleView.setSign(v);
+  }
+  /** Рычаг «Знак силы»: F = q·(E + v×B) ↔ q·(E − v×B) для всех частиц сразу. */
+  function flipSign() {
+    if (!level.lever) { hud.toast('Рычаг «Знак силы» появится на уровне 7'); return; }
+    if (leverCd > 0) { hud.toast('Рычаг перезаряжается'); return; }
+    sign = -sign;
+    if (wave && phase === 'running') wave.flip(); else if (wave) wave.sign = sign;
+    leverCd = LEVER_COOLDOWN;
+    hud.setSign(sign);
+    hud.flipFlash(sign);
+    particleView.setSign(sign);
+    shock.fire(planet.group.position, sign);
+    audio.flip();
+    hud.toast(sign < 0 ? 'Закон перевёрнут: F = q·(E − v×B). Закрутка сменилась на обратную' : 'Закон снова обычный: F = q·(E + v×B)', 2600);
+    previewKey = '';
+    updateGhost();
+    hud.setBudget(st, sign);
+  }
   function togglePredict() {
     showPredict = !showPredict;
     previewKey = '';
@@ -296,7 +376,7 @@ function boot() {
     const canGhost = hoverSlot && phase !== 'running' && st.canPlace(1);
     let ghost = null;
     if (canGhost) {
-      ghost = { ...st.draft, slot: hoverSlot, strength: Math.min(st.draft.strength, level.budget.strength - st.strengthUsed) };
+      ghost = { ...st.draft, kind: st.allowE ? st.draft.kind : 'B', slot: hoverSlot, strength: Math.min(st.draft.strength, level.budget.strength - st.strengthUsed) };
       moduleView.setGhost(ghost, SLOT_BY_ID[hoverSlot].pos);
     } else moduleView.setGhost(null);
     // прогноз: при наведении на слот или модуль, либо если включён F
@@ -307,7 +387,7 @@ function boot() {
     previewKey = key;
     if (!wantPreview) { predictView.show(null); return; }
     const f = ghost ? buildField(planetDef, modulesFromLayout(layout), FIELD_UNITS) : field;
-    predictView.show(computePrediction(level, f, sign, planetDef.hitR ?? planetDef.R));
+    predictView.show(computePrediction(level, f, sign, planetDef));
   }
 
   // --- лаборатория
@@ -373,10 +453,16 @@ function boot() {
     const hits = raycaster.intersectObjects(moduleView.pickables(), false);
     const prevS = hoverSlot, prevM = hoverModule;
     hoverSlot = null; hoverModule = null;
+    const kind = st.allowE ? st.draft.kind : 'B';
     for (const hh of hits) {
       const slot = hh.object.userData.slot;
       if (!slot) continue;
-      if (st.find(slot)) hoverModule = slot; else hoverSlot = slot;
+      // в слоте может стоять модуль нужного вида — тогда это он; если там только модуль
+      // другого вида, а на уровне есть оба вида, слот остаётся местом для нового модуля
+      if (st.at(slot, kind)) hoverModule = keyOf(slot, kind);
+      else if (st.occupied(slot) && !st.allowE) hoverModule = keyOf(slot, 'B');
+      else if (st.occupied(slot) && !st.canPlace(1)) hoverModule = keyOf(slot, kind === 'E' ? 'B' : 'E');
+      else hoverSlot = slot;
       break;
     }
     if (prevS !== hoverSlot) moduleView.setHover(hoverSlot);
@@ -398,20 +484,23 @@ function boot() {
         if (i >= 0) { openLab(i); audio.tick(); return; }
       }
       if (hoverModule) {
-        st.selected = hoverModule; st.draft.axis = st.find(hoverModule).axis; st.draft.strength = st.find(hoverModule).strength;
+        const m = st.find(hoverModule);
+        st.selected = hoverModule; st.draft.axis = m.axis; st.draft.strength = m.strength;
         layoutChanged();
       } else if (hoverSlot) {
         if (!editable()) return;
         if (!st.canPlace(1)) { hud.toast(`Бюджет: не больше ${level.budget.modules} мод. и силы ${level.budget.strength}`); return; }
         st.place(hoverSlot);
         audio.place();
-        hoverModule = hoverSlot; hoverSlot = null;
+        hoverModule = st.selected; hoverSlot = null;
         moduleView.setHover(null);
         layoutChanged();
       } else if (st.selected) { st.selected = null; layoutChanged(); }
-    } else if (button === 2 && hoverModule) {
+    } else if (button === 2 && (hoverModule || (hoverSlot && st.occupied(hoverSlot)))) {
       if (!editable()) return;
-      st.remove(hoverModule);
+      let key = hoverModule;
+      if (!key) { const m = st.layout.find((x) => x.slot === hoverSlot); key = keyOf(m.slot, m.kind ?? 'B'); }
+      st.remove(key);
       audio.remove();
       hoverModule = null;
       layoutChanged();
@@ -448,12 +537,17 @@ function boot() {
       return;
     }
     if (k === 'KeyI' && mode === 'play') { openDossier(); return; }
+    if (k === 'KeyD' && !e.ctrlKey && !e.metaKey) { toggleDemo(); return; }
     if (mode !== 'play' || menus.anyOpen) return;
     if (k === 'Space') { e.preventDefault(); startWave(); }
     else if (k === 'KeyF') togglePredict();
     else if (k === 'KeyP') toggleSlow();
     else if (k === 'KeyT') toggleLines();
     else if (k === 'KeyR') { if (e.shiftKey) st.clear(); restart(); }
+    else if (k === 'KeyG') toggleKind();
+    else if (k === 'KeyL') flipSign();
+    else if (k === 'BracketRight' && demo) jumpLevel(1);
+    else if (k === 'BracketLeft' && demo) jumpLevel(-1);
     else if (k === 'KeyQ') rotate(-1);
     else if (k === 'KeyE') rotate(1);
     else if (k === 'Digit1' || k === 'Digit2' || k === 'Digit3') setStrength(+k.slice(-1));
@@ -482,7 +576,7 @@ function boot() {
     const dt = Math.min(timer.getDelta(), 0.1);
     t += dt;
     if (fly) {
-      fly.t = Math.min(1, fly.t + dt / 0.9);
+      fly.t = Math.min(1, fly.t + dt / (demo ? 0.55 : 0.9));
       const k = fly.t * fly.t * (3 - 2 * fly.t);
       camera.position.lerpVectors(fly.from, fly.to, k);
       controls.target.lerpVectors(fly.fromT, fly.toT, k);
@@ -502,6 +596,7 @@ function boot() {
         if (simSteps % 2 === 0) sampled = true;
       }
       if (n === 6) acc = 0;
+      announceStorm();
       if (wave.finished) finishWave();
     }
     particleView.update(sim, sampled);
@@ -511,6 +606,9 @@ function boot() {
     sun.update(t, dt);
     moduleView.update(t);
     satellites.update(t, dt);
+    gate.update(t, dt);
+    shock.update(dt);
+    if (leverCd > 0) { leverCd = Math.max(0, leverCd - dt); hud.setLeverCooldown(leverCd / LEVER_COOLDOWN); }
     const scaleE = wave ? (wave.score.totalEnergy / Math.max(1, wave.schedule.length)) * 2.5 : 50;
     aurora.update(t, dt, scaleE);
     audio.update(phase === 'running' && mode === 'play' && !paused ? sim.count : 0, slow || lab.open);
@@ -520,7 +618,7 @@ function boot() {
       uiTimer = 0.1;
       hud.setProgress(wave.score, sim.count);
       const g = level.goal;
-      if (!level.sandbox && g.type !== 'shield' && !auroraLit && evaluate(level, wave.score, st.layout, false).value >= g.target) {
+      if (!level.sandbox && (g.type === 'aurora' || g.type === 'split') && !auroraLit && evaluate(level, wave.score, st.layout, false).value >= g.target) {
         auroraLit = true;
         audio.aurora();
       }
@@ -530,6 +628,20 @@ function boot() {
     }
     post.render();
     requestAnimationFrame(frame);
+  }
+
+  /** Уровень 10: предупреждения о буре. */
+  function announceStorm() {
+    if (mode !== 'play') return;
+    level.wave.groups.forEach((g, gi) => {
+      if (!g.storm) return;
+      const t0 = g.delay ?? 0;
+      if (wave.time >= t0 - 3 && !announced.has(`${gi}a`)) {
+        announced.add(`${gi}a`);
+        hud.toast(sign > 0 ? 'Буря через 3 секунды! Тот же поток при том же законе ударит в планету. Жми L' : 'Буря через 3 секунды. Закон уже перевёрнут', 3000);
+      }
+      if (wave.time >= t0 && !announced.has(`${gi}b`)) { announced.add(`${gi}b`); hud.toast('Буря пошла', 1500); }
+    });
   }
 
   // отладка и автотесты в браузере
@@ -542,14 +654,15 @@ function boot() {
     },
     advance(sec) { for (let k = 0; k < sec / PHYS_DT && wave && !wave.finished; k++) { wave.step(); particleView.update(sim, k % 2 === 0); } },
     cam(p, tg) { fly = null; camera.position.set(...p); controls.target.set(...tg); },
-    place(list) { for (const m of list) { st.draft.axis = m.axis; st.draft.strength = m.strength; st.place(m.slot); } layoutChanged(); },
+    place(list) { placeList(list); layoutChanged(); },
+    flipSign, toggleKind, get sign() { return sign; }, get demo() { return demo; }, toggleDemo,
     startLevel: (id) => startLevel(id === 'sandbox' ? SANDBOX : LEVEL_BY_ID[id]),
     get audioState() { return audio.state; },
     get phase() { return phase; }, get st() { return st; }, get wave() { return wave; }, get mode() { return mode; },
     startWave, restart, layoutChanged, togglePredict, toggleLines, flyTo, showTitle,
   };
 
-  const params = new URLSearchParams(location.search);
+  hud.setDemo(demo);
   if (params.has('sandbox')) startLevel(SANDBOX);
   else if (LEVEL_BY_ID[+params.get('level')]) startLevel(LEVEL_BY_ID[+params.get('level')]);
   else showTitle();

@@ -47,6 +47,9 @@ export function buildField(planet, modules = [], units = { bUnit: 1, eUnit: 1 })
   const off = planet.offset ?? [0, 0, 0];
   const ox = off[0], oy = off[1], oz = off[2];
   const R3B0 = B0 * R * R * R;
+  // радиус смягчения: внутри него поле не растёт. У смещённых диполей он меньше R,
+  // иначе пропала бы сильная сторона поля у поверхности.
+  const Rc = planet.coreR ?? R;
 
   // Однородные области: модули игрока и пятна коры. Храним плоско для скорости.
   const regionsB = [];
@@ -94,7 +97,7 @@ export function buildField(planet, modules = [], units = { bUnit: 1, eUnit: 1 })
       let r = Math.sqrt(rx * rx + ry * ry + rz * rz);
       if (r < 1e-9) r = 1e-9;
       const ux = rx / r, uy = ry / r, uz = rz / r;
-      const re = r < R ? R : r; // смягчение: поле не растёт внутри планеты
+      const re = r < Rc ? Rc : r; // смягчение: поле не растёт внутри планеты
       const f = R3B0 / (re * re * re);
       const md = mx * ux + my * uy + mz * uz;
       out[0] = f * (3 * md * ux - mx);

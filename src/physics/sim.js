@@ -18,6 +18,7 @@ export class ParticleSim {
     this.alive = new Uint8Array(capacity);
     this.age = new Float32Array(capacity);
     this.uid = new Int32Array(capacity);
+    this.group = new Uint8Array(capacity); // номер группы волны (для целей уровня)
     this.free = [];
     for (let i = capacity - 1; i >= 0; i--) this.free.push(i);
     this.count = 0;
@@ -35,13 +36,14 @@ export class ParticleSim {
     this.count = 0;
   }
 
-  spawn(sp, x, y, z, vx, vy, vz) {
+  spawn(sp, x, y, z, vx, vy, vz, group = 0) {
     if (!this.free.length) return -1;
     const i = this.free.pop();
     const o = i * 3;
     this.pos[o] = x; this.pos[o + 1] = y; this.pos[o + 2] = z;
     this.vel[o] = vx; this.vel[o + 1] = vy; this.vel[o + 2] = vz;
     this.species[i] = sp;
+    this.group[i] = group;
     this.alive[i] = 1;
     this.age[i] = 0;
     this.uid[i] = this.nextUid++;
@@ -61,7 +63,8 @@ export class ParticleSim {
    * @param {number} dt
    * @param {object} field результат buildField
    * @param {number} sign знак магнитной силы
-   * @param {object[]} colliders [{ tag, c:[x,y,z], r }] — первая сфера, которой коснулась частица
+   * @param {object[]} colliders [{ tag, c:[x,y,z], r }] — первая сфера, которой коснулась частица;
+   *   либо кольцо { tag, ring:[r1, r2] } в плоскости y = 0 (кольца Сатурна)
    * @param {(tag:string, i:number)=>void} onEvent вызывается до удаления частицы
    */
   step(dt, field, sign, colliders, onEvent) {
@@ -84,10 +87,18 @@ export class ParticleSim {
         if (s > 0) field.B(pos[o], pos[o + 1], pos[o + 2], B);
         if (field.hasE) field.E(pos[o], pos[o + 1], pos[o + 2], E);
         else { E[0] = 0; E[1] = 0; E[2] = 0; }
+        const py = pos[o + 1];
         borisStep(pos, vel, o, qm, E, B, h, sign);
         const x = pos[o], y = pos[o + 1], z = pos[o + 2];
         for (let c = 0; c < nc; c++) {
           const C = colliders[c];
+          if (C.ring) {
+            if ((py > 0) !== (y > 0)) {
+              const rr = Math.hypot(x, z);
+              if (rr > C.ring[0] && rr < C.ring[1]) { dead = C.tag; break; }
+            }
+            continue;
+          }
           const dx = x - C.c[0], dy = y - C.c[1], dz = z - C.c[2];
           if (dx * dx + dy * dy + dz * dz < C.r * C.r) { dead = C.tag; break; }
         }

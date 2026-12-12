@@ -11,7 +11,7 @@ const vert = /* glsl */ `
 attribute float aPhi;
 attribute float aH;
 uniform vec3 axisA; uniform vec3 axisE1; uniform vec3 axisE2;
-uniform float colat; uniform float R; uniform float height; uniform float time;
+uniform float colat; uniform float R; uniform float height; uniform float time; uniform vec3 off;
 varying float vPhi; varying float vH; varying vec3 vW;
 ${NOISE}
 void main() {
@@ -21,7 +21,10 @@ void main() {
   float th = colat + fold + aH * 0.02;
   float r = R * (1.012 + aH * height);
   vec3 dir = cos(th) * axisA + sin(th) * (cos(phi) * axisE1 + sin(phi) * axisE2);
-  vec4 w = modelMatrix * vec4(dir * r, 1.0);
+  // луч из центра диполя (он может быть смещён) до сферы радиуса r
+  float od = dot(off, dir);
+  float t = -od + sqrt(max(od * od - dot(off, off) + r * r, 0.0));
+  vec4 w = modelMatrix * vec4(off + dir * t, 1.0);
   vW = w.xyz; vPhi = aPhi; vH = aH;
   gl_Position = projectionMatrix * viewMatrix * w;
 }`;
@@ -42,7 +45,15 @@ void main() {
   gl_FragColor = vec4(c * I, 1.0);
 }`;
 
+/** Расстояние вдоль луча из точки o (внутри сферы) по направлению d до сферы радиуса r. */
+export function rayToSphere(o, d, r) {
+  const od = o[0] * d[0] + o[1] * d[1] + o[2] * d[2];
+  const oo = o[0] * o[0] + o[1] * o[1] + o[2] * o[2];
+  return -od + Math.sqrt(Math.max(od * od - oo + r * r, 0));
+}
+
 export function createAurora(planet, field) {
+  const off = field.offset ?? [0, 0, 0];
   const group = new THREE.Group();
   const data = new Uint8Array(BINS * 2 * 4);
   const tex = new THREE.DataTexture(data, BINS, 2, THREE.RGBAFormat);
@@ -82,11 +93,12 @@ export function createAurora(planet, field) {
         axisE2: { value: new THREE.Vector3(...e2) },
         colat: { value: (colatDeg * Math.PI) / 180 },
         R: { value: planet.R }, height: { value: 0.42 }, time,
+        off: { value: new THREE.Vector3(...(field.offset ?? [0, 0, 0])) },
         energy: { value: tex }, row: { value: pole === 0 ? 0.25 : 0.75 },
         lowC: { value: new THREE.Vector3(...col.lowColor) },
         mainC: { value: new THREE.Vector3(...col.mainColor) },
         topC: { value: new THREE.Vector3(...col.topColor) },
-        gain: { value: 2.6 },
+        gain: { value: planet.auroraGain ?? 2.6 },
       },
       vertexShader: vert, fragmentShader: frag,
       transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide,
@@ -105,11 +117,9 @@ export function createAurora(planet, field) {
     for (let i = 0; i <= 128; i++) {
       const phi = (i / 128) * Math.PI * 2;
       const r = planet.R * 1.004;
-      pts.push(new THREE.Vector3(
-        r * (Math.cos(th) * a[0] * s + Math.sin(th) * (Math.cos(phi) * e1[0] + Math.sin(phi) * e2[0])),
-        r * (Math.cos(th) * a[1] * s + Math.sin(th) * (Math.cos(phi) * e1[1] + Math.sin(phi) * e2[1])),
-        r * (Math.cos(th) * a[2] * s + Math.sin(th) * (Math.cos(phi) * e1[2] + Math.sin(phi) * e2[2])),
-      ));
+      const d = [0, 1, 2].map((k) => Math.cos(th) * a[k] * s + Math.sin(th) * (Math.cos(phi) * e1[k] + Math.sin(phi) * e2[k]));
+      const t = rayToSphere(off, d, r);
+      pts.push(new THREE.Vector3(off[0] + d[0] * t, off[1] + d[1] * t, off[2] + d[2] * t));
     }
     const line = new THREE.Line(new THREE.BufferGeometry().setFromPoints(pts), new THREE.LineDashedMaterial({
       color: 0x66ffaa, dashSize: 0.05, gapSize: 0.04, transparent: true, opacity: 0.0, depthWrite: false,

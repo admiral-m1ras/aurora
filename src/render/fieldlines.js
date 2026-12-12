@@ -2,6 +2,7 @@
 // на поверхности планеты и внутри модулей.
 import * as THREE from 'three';
 import { magBasis } from '../physics/fields.js';
+import { rayToSphere } from './aurora.js';
 
 function trace(field, start, dir, R, maxSteps = 500, h = 0.04, clip = null) {
   const pts = [];
@@ -36,7 +37,8 @@ export function createFieldLines() {
       const th = ((90 - lat) * Math.PI) / 180;
       for (const s of [1, -1]) {
         const d = [0, 1, 2].map((i) => Math.cos(th) * a[i] * s + Math.sin(th) * (Math.cos(phi) * e1[i] + Math.sin(phi) * e2[i]));
-        seeds.push([o[0] + d[0] * R * 1.01, o[1] + d[1] * R * 1.01, o[2] + d[2] * R * 1.01]);
+        const t = rayToSphere(o, d, R * 1.01);
+        seeds.push([o[0] + d[0] * t, o[1] + d[1] * t, o[2] + d[2] * t]);
       }
     }
     const clipFor = new Map();
