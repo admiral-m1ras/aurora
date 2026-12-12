@@ -31,7 +31,10 @@ export function createQuality({ renderer, post, particles, onResize, root, force
   return {
     get level() { return level; },
     get fps() { return fps; },
+    get forced() { return forced; },
     toggleOverlay() { box.classList.toggle('hidden'); },
+    /** Ручной уровень качества (0–2) или null — автоматически. */
+    setForced(q) { forced = q; if (q != null) level = q; slowTime = 0; fastTime = 0; cooldown = 2; apply(); },
     /** Вызывать раз в кадр. */
     tick() {
       const now = performance.now();

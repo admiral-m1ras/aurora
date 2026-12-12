@@ -26,18 +26,21 @@ export function createParticleView(capacity, trailSlots = 160, trailLen = 28) {
     colors: { value: SPECIES_COLORS.map((c) => new THREE.Vector3(...c)) },
     sizes: { value: SPECIES_SIZE },
     highlight: { value: -1 },
+    stormColor: { value: new THREE.Vector3(1.0, 0.18, 0.32) },
   };
   const mat = new THREE.ShaderMaterial({
     uniforms,
     vertexShader: /* glsl */ `
       attribute float aType;
-      uniform float scale; uniform vec3 colors[3]; uniform float sizes[3];
+      uniform float scale; uniform vec3 colors[3]; uniform float sizes[3]; uniform vec3 stormColor;
       varying vec3 vC; varying float vT;
       void main() {
-        int t = int(aType + 0.5);
-        vT = aType; vC = colors[t];
+        float storm = step(2.5, aType);        // частицы бури: тип + 3
+        float sp = aType - 3.0 * storm;
+        int t = int(sp + 0.5);
+        vT = sp; vC = mix(colors[t], stormColor, storm);
         vec4 mv = modelViewMatrix * vec4(position, 1.0);
-        gl_PointSize = clamp(sizes[t] * scale / -mv.z, 2.0, 48.0);
+        gl_PointSize = clamp(sizes[t] * (1.0 + 0.35 * storm) * scale / -mv.z, 2.0, 48.0);
         gl_Position = projectionMatrix * mv;
       }`,
     fragmentShader: /* glsl */ `
@@ -87,6 +90,7 @@ export function createParticleView(capacity, trailSlots = 160, trailLen = 28) {
   const particleSlot = new Int32Array(capacity).fill(-1);
   let colorSign = 1;
   let palette = SPECIES_COLORS;
+  let stormGroups = null; // группы волны, которые рисуются как буря
   let trailLimit = trailSlots; // сколько трасс рисовать (меньше на слабом железе)
 
   function track(i, sim) {
@@ -124,7 +128,7 @@ export function createParticleView(capacity, trailSlots = 160, trailLen = 28) {
       if (!sim.alive[i]) continue;
       const o = i * 3;
       pos[n * 3] = sim.pos[o]; pos[n * 3 + 1] = sim.pos[o + 1]; pos[n * 3 + 2] = sim.pos[o + 2];
-      type[n] = sim.species[i];
+      type[n] = sim.species[i] + (stormGroups && stormGroups[sim.group[i]] ? 3 : 0);
       n++;
     }
     geo.setDrawRange(0, n);
@@ -173,6 +177,8 @@ export function createParticleView(capacity, trailSlots = 160, trailLen = 28) {
     setTrailLimit(n) { trailLimit = Math.max(0, Math.min(trailSlots, n)); },
     get colorSign() { return colorSign; },
     /** Знак силы: при −1 цвета точек и трасс меняются. */
+    /** flags[g] = true — группа g волны рисуется красным, как буря. */
+    setStormGroups(flags) { stormGroups = flags && flags.some(Boolean) ? flags : null; },
     setSign(sign) {
       colorSign = sign;
       palette = sign > 0 ? SPECIES_COLORS : SPECIES_COLORS_FLIPPED;

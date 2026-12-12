@@ -26,6 +26,8 @@ import { createShockwave } from './render/shockwave.js';
 import { createQuality } from './render/quality.js';
 import { createHud } from './ui/hud.js';
 import { createMenus } from './ui/menu.js';
+import { createCoach } from './ui/coach.js';
+import { BRIEFINGS } from './game/briefings.js';
 import { createLabPanel } from './ui/lab.js';
 import { createAudio } from './audio/audio.js';
 
@@ -93,7 +95,8 @@ function boot() {
   let hoverSlot = null, hoverModule = null, previewKey = '';
   let acc = 0, simSteps = 0, auroraLit = false;
   let labUid = 0, labIdx = -1;
-  let leverCd = 0, announced = new Set();
+  let leverCd = 0, announced = new Set(), flipTimes = [], commsIdx = 0, waveNotes = new Set();
+  let returnTo = null; // куда вернуться из помощи, досье, настроек
   const params = new URLSearchParams(location.search);
   let demo = params.has('demo');
 
@@ -110,6 +113,7 @@ function boot() {
     levels: () => openLevels(),
     pause: () => openPause(),
     dossier: () => openDossier(),
+    help: () => openHelp(),
     rotL: () => rotate(-1),
     rotR: () => rotate(1),
     strength: (n) => setStrength(n),
@@ -118,17 +122,44 @@ function boot() {
   const menus = createMenus(ui, {
     click: () => audio.click(),
     levels: () => openLevels(),
-    sandbox: () => startLevel(SANDBOX),
-    level: (id) => startLevel(LEVEL_BY_ID[id]),
+    continue: () => startLevel(nextOpenLevel()),
+    sandbox: () => startLevel(SANDBOX, { brief: false }),
+    brief: (id) => startLevel(LEVEL_BY_ID[id]),
+    go: () => beginMission(),
+    briefAgain: () => showBriefing(),
     title: () => showTitle(),
-    resume: () => menus.hideAll(),
+    resume: () => { menus.hideAll(); hud.setVisible(true); },
     restart: () => { menus.hideAll(); restart(); },
     dossier: () => openDossier(),
-    closeDossier: () => (mode === 'play' ? menus.hideAll() : showTitle()),
+    closeDossier: () => goBack(),
+    help: () => openHelp(),
+    closeHelp: () => goBack(),
+    settings: () => { returnTo = backFn(); menus.showSettings(); menus.setQuality(quality.forced); },
+    closeSettings: () => goBack(),
+    quality: (q) => { quality.setForced(q); progress.quality = q; saveProgress(progress); menus.setQuality(q); },
+    unlockAll: () => { progress.unlockAll = true; saveProgress(progress); hud.toast('Все миссии открыты'); },
+    reset: () => { progress.stars = {}; progress.unlockAll = false; progress.seen = {}; saveProgress(progress); },
     mute: () => toggleMute(),
-    credits: () => menus.showCredits(),
-    closeCredits: () => (mode === 'play' ? menus.showPause() : menus.showTitle()),
+    credits: () => { returnTo = backFn(); menus.showCredits(); },
+    closeCredits: () => goBack(),
   });
+  const coach = createCoach(ui, { onSkip: () => { progress.seen = { ...(progress.seen ?? {}), tutorial: true }; saveProgress(progress); } });
+
+  /** Какой экран показать после помощи, досье, настроек. */
+  function backFn() {
+    if (mode !== 'play') return () => showTitle();
+    if (menus.is('brief')) return () => showBriefing();
+    if (menus.is('pause')) return () => menus.showPause(level);
+    return () => menus.hideAll();
+  }
+  function showBriefing() { hud.setVisible(false); menus.showBriefing(level, LEVELS.length); }
+  function goBack() { const f = returnTo ?? backFn(); returnTo = null; f(); }
+  function openHelp() { returnTo = backFn(); menus.showHelp(); }
+  function unlocked(id) { return demo || progress.unlockAll || id === 1 || (progress.stars[id - 1] ?? 0) > 0 || (progress.stars[id] ?? 0) > 0; }
+  function nextOpenLevel() {
+    const open = LEVELS.filter((l) => unlocked(l.id));
+    return open.find((l) => !progress.stars[l.id]) ?? open[open.length - 1];
+  }
   menus.setMuteLabels(audio.muted);
   const lab = createLabPanel(ui, () => closeLab());
 
@@ -155,15 +186,18 @@ function boot() {
     scene.add(aurora.group);
     satellites.set(lv.satellites);
     gate.set(lv.gate);
+    particleView.setStormGroups(lv.wave.groups.map((g) => !!g.storm));
     hud.setLevel(lv);
     closeLab();
     restart();
   }
 
-  function startLevel(lv) {
+  function startLevel(lv, { brief = true } = {}) {
     mode = 'play';
+    applyViewOffset();
     controls.autoRotate = false;
     menus.hideAll();
+    coach.stop();
     hud.setVisible(true);
     moduleView.setSlotsVisible(true);
     loadLevel(lv);
@@ -177,8 +211,37 @@ function boot() {
     camera.position.set(-16, 7, 20);
     controls.target.set(-4, 0, 0);
     flyTo('side', demo ? 0.8 : 2.4, 2.5);
-    hud.toast(lv.sandbox ? 'Песочница: ставь модули и запускай волну' : `Уровень ${lv.id}: ${lv.name}${demo ? ' · раскладка готова, Пробел — волна' : ''}`, 2200);
+    if (brief && !demo && !lv.sandbox) showBriefing();
+    else hud.toast(lv.sandbox ? 'Песочница: ставь модули и запускай волну' : `Миссия ${lv.id}: ${lv.name}${demo ? ' · раскладка готова, Пробел — волна' : ''}`, 2600);
     try { history.replaceState(null, '', lv.sandbox ? '?sandbox' : `?level=${lv.id}`); } catch { /* file:// */ }
+  }
+
+  /** Брифинг прочитан: в бой. Обучающие подсказки — один раз. */
+  function beginMission() {
+    menus.hideAll();
+    hud.setVisible(true);
+    const seen = progress.seen ?? (progress.seen = {});
+    const slotAt = (id, r = 30) => () => { const v = new THREE.Vector3(...SLOT_BY_ID[id].pos).project(camera); return [((v.x + 1) / 2) * innerWidth, ((1 - v.y) / 2) * innerHeight, r]; };
+    const rectAt = (name, under) => () => { const r = hud.rectOf(name); return r ? [r.left + r.width / 2, under ? r.bottom - 8 : r.top + r.height / 2, under ? r.height / 2 + 10 : Math.min(70, Math.max(r.width, r.height) / 2 + 6)] : null; };
+    if (level.id === 1 && !seen.tutorial) {
+      coach.start([
+        { id: 'hover', until: 'hover', anchor: slotAt('s60_0'), text: 'Наведи курсор на <b>светящийся слот</b> над планетой. Призрак модуля и пунктир покажут, куда полетят протоны.' },
+        { id: 'place', until: 'place', anchor: slotAt('s60_0'), text: '<b>Клик</b> — поставить модуль сюда.' },
+        { id: 'aim', until: 'aim', manual: true, anchor: slotAt('s60_0'), text: 'Пунктир должен упереться в <b style="color:var(--a1)">зелёное кольцо</b> — северный овал. <kbd>Q</kbd> / <kbd>E</kbd> или колесо мыши поворачивают поле, <kbd>1</kbd> <kbd>2</kbd> <kbd>3</kbd> — сила.' },
+        { id: 'wave', until: 'wave', anchor: rectAt('wave'), below: true, text: 'Готово? <kbd>Пробел</kbd> — пустить волну. Модули во время волны не трогаем, <kbd>R</kbd> — начать заново.' },
+        { id: 'watch', until: 'end', anchor: null, text: 'Смотри, как поле закручивает протоны. <b>Клик по частице</b> откроет лабораторию: там считается радиус дуги r = m·v / (|q|·B).' },
+      ]);
+    } else if (level.id === 6 && !seen.e) {
+      seen.e = true;
+      coach.start([{ id: 'e', manual: true, until: 'wave', anchor: rectAt('kind'), text: 'Новый модуль — <b style="color:var(--gold)">электрический</b>. Переключай вид кнопками здесь или клавишей <kbd>G</kbd>. B и E можно поставить в один слот.' }], 'Новое');
+    } else if (level.id === 7 && !seen.lever) {
+      seen.lever = true;
+      coach.start([{ id: 'l', manual: true, until: 'wave', anchor: rectAt('lever'), below: true, text: 'Рычаг закона <kbd>L</kbd> меняет знак v×B. Включи прогноз <kbd>F</kbd> и дёрни рычаг — пунктир закрутится в другую сторону.' }], 'Новое');
+    } else if (level.id === 10 && !seen.storm) {
+      seen.storm = true;
+      coach.start([{ id: 's', manual: true, until: 'wave', anchor: rectAt('timeline', true), under: true, text: 'Шкала времени волны: <b style="color:#ffa060">оранжевое</b> — волна 1, <b style="color:#ff6080">красное</b> — буря. Рычаг <kbd>L</kbd> нужно дёрнуть между ними, когда волна 1 уже у планеты.' }], 'Буря');
+    }
+    saveProgress(progress);
   }
 
   function showTitle() {
@@ -194,13 +257,21 @@ function boot() {
     camera.position.set(1.5, 3.2, 8.5);
     controls.target.set(-1.2, 1.0, 0);
     controls.autoRotate = true;
-    menus.showTitle();
+    applyViewOffset();
+    coach.stop();
+    const total = LEVELS.length;
+    const stars = LEVELS.reduce((a, l) => a + (progress.stars[l.id] ?? 0), 0);
+    menus.showTitle({ next: nextOpenLevel(), done: LEVELS.filter((l) => progress.stars[l.id]).length, total, stars, maxStars: total * 3 });
+    try { history.replaceState(null, '', location.pathname + (demo ? '?demo' : '')); } catch { /* file:// */ }
     startWave();
   }
 
-  function openLevels() { menus.showLevels(LEVELS, progress.stars); }
-  function openPause() { if (mode === 'play') menus.showPause(); }
-  function openDossier() { menus.showDossier(planetDef.key); }
+  function openLevels() {
+    coach.stop();
+    menus.showMap({ list: LEVELS, stars: progress.stars, unlocked, focus: mode === 'play' && !level.sandbox ? level.id : nextOpenLevel().id });
+  }
+  function openPause() { if (mode === 'play') menus.showPause(level); }
+  function openDossier() { returnTo = backFn(); menus.showDossier(planetDef.key); }
 
   function currentModules() { return modulesFromLayout(st.layout); }
   function placeList(list) {
@@ -235,6 +306,10 @@ function boot() {
     closeLab();
     layoutChanged();
     hud.setProgress(emptyScore(level), 0);
+    flipTimes = [];
+    hud.setTime(0, flipTimes);
+    hud.hideAlert();
+    hud.setLeverPulse(false);
     syncToggles();
   }
 
@@ -248,13 +323,20 @@ function boot() {
     gate.reset();
     auroraLit = false;
     announced = new Set();
+    flipTimes = []; commsIdx = 0; waveNotes = new Set();
+    hud.hideAlert();
+    if (mode === 'play') { coach.event('hover'); coach.event('place'); coach.event('aim'); coach.event('wave'); }
     wave = new WaveRun(level, st.layout, {
       sim, sign,
       onSpawn: (i) => particleView.track(i, sim),
       onDeath: (tag, i) => {
         particleView.untrack(i);
-        if (tag === 'sat') { const o = i * 3; satellites.hit(sim.pos[o], sim.pos[o + 1], sim.pos[o + 2]); }
-        if (tag === 'gate') gate.hit(!!level.wave.groups[sim.group[i]]?.good);
+        if (tag === 'sat') { const o = i * 3; satellites.hit(sim.pos[o], sim.pos[o + 1], sim.pos[o + 2]); note('sat', level.satellites?.length === 1 ? 'Попадание в зонд! Поток надо увести.' : 'Попадание в спутник!'); }
+        if (tag === 'gate') {
+          const good = !!level.wave.groups[sim.group[i]]?.good;
+          gate.hit(good);
+          note(good ? 'good' : 'bad', good ? 'Детектор: нужные частицы пошли.' : 'Детектор: лишние частицы! Проверь E / B.');
+        }
       },
       onDeposit: (pole, lon, e) => { aurora.deposit(pole, lon, e); if (mode === 'play') audio.ping(pole); },
     });
@@ -273,6 +355,9 @@ function boot() {
     if (mode === 'title') { setTimeout(() => { if (mode === 'title') startWave(); }, 1500); return; }
     const res = evaluate(level, wave.score, st.layout, true);
     res.flips = flips;
+    res.used = st.used;
+    coach.event('end');
+    hud.setLeverPulse(false);
     if (level.goal.type === 'selector') res.bad = selectorValues(level, wave.score).bad;
     if (level.goal.parts) res.storm = partValues(level, wave.score)[level.goal.parts.findIndex((p) => p.avoid)];
     if (level.sandbox) {
@@ -288,7 +373,8 @@ function boot() {
       if (res.stars > prev) { progress.stars[level.id] = res.stars; saveProgress(progress); }
     } else audio.lose();
     const idx = LEVELS.indexOf(level);
-    hud.showResult(res, idx >= 0 && idx < LEVELS.length - 1);
+    hud.showResult(res, idx >= 0 && idx < LEVELS.length - 1, BRIEFINGS[level.id]?.debrief);
+    if (res.win && level.id === 1) { progress.seen = { ...(progress.seen ?? {}), tutorial: true }; saveProgress(progress); }
     syncToggles();
   }
 
@@ -297,6 +383,7 @@ function boot() {
     hud.setDemo(demo);
     hud.toast(demo ? 'Режим показа: готовые раскладки, [ ] — соседний уровень' : 'Режим показа выключен', 2200);
     if (demo && mode === 'title') startLevel(LEVEL_BY_ID[2]);
+    else if (demo && mode === 'play' && menus.is('brief')) { menus.hideAll(); hud.setVisible(true); placeList(level.demo ?? level.solution); st.selected = null; layoutChanged(); }
     else if (demo && mode === 'play' && !level.sandbox && st.used === 0) startLevel(level);
   }
   function jumpLevel(step) {
@@ -318,6 +405,7 @@ function boot() {
     if (st.selected && !editable()) return;
     st.rotate(step);
     audio.tick();
+    coach.event('aim');
     layoutChanged();
   }
   function setStrength(n) {
@@ -350,7 +438,8 @@ function boot() {
     if (!level.lever) { hud.toast('Рычаг «Знак силы» появится на уровне 7'); return; }
     if (leverCd > 0) { hud.toast('Рычаг перезаряжается'); return; }
     sign = -sign;
-    if (wave && phase === 'running') wave.flip(); else if (wave) wave.sign = sign;
+    if (wave && phase === 'running') { wave.flip(); flipTimes.push(wave.time); } else if (wave) wave.sign = sign;
+    hud.setLeverPulse(false);
     leverCd = LEVER_COOLDOWN;
     hud.setSign(sign);
     hud.flipFlash(sign);
@@ -358,6 +447,7 @@ function boot() {
     shock.fire(planet.group.position, sign);
     audio.flip();
     hud.toast(sign < 0 ? 'Закон перевёрнут: F = q·(E − v×B). Закрутка сменилась на обратную' : 'Закон снова обычный: F = q·(E + v×B)', 2600);
+    if (level.goal.parts && phase === 'running' && sign < 0 && !announced.has('flipok')) { announced.add('flipok'); hud.alert('Закон перевёрнут', 'Буря закрутится в обратную сторону', 1800, 'calm'); }
     previewKey = '';
     updateGhost();
     hud.setBudget(st, sign);
@@ -497,6 +587,7 @@ function boot() {
       break;
     }
     if (prevS !== hoverSlot) moduleView.setHover(hoverSlot);
+    if (hoverSlot) coach.event('hover');
     renderer.domElement.style.cursor = hoverSlot || hoverModule ? 'pointer' : '';
     if (prevS !== hoverSlot || prevM !== hoverModule) updateGhost();
   }
@@ -523,6 +614,7 @@ function boot() {
         if (!st.canPlace(1)) { hud.toast(`Бюджет: не больше ${level.budget.modules} мод. и силы ${level.budget.strength}`); return; }
         st.place(hoverSlot);
         audio.place();
+        coach.event('place');
         hoverModule = st.selected; hoverSlot = null;
         moduleView.setHover(null);
         layoutChanged();
@@ -562,14 +654,21 @@ function boot() {
     if (k === 'Backquote') { quality.toggleOverlay(); return; }
     if (k === 'Escape') {
       if (lab.open) closeLab();
-      else if (menus.creditsOpen) mode === 'play' ? menus.showPause() : menus.showTitle();
-      else if (menus.dossierOpen) mode === 'play' ? menus.hideAll() : showTitle();
+      else if (menus.is('help') || menus.is('settings') || menus.is('credits') || menus.is('dossier')) goBack();
+      else if (menus.is('map')) mode === 'play' ? (hud.resultOpen ? menus.hideAll() : menus.showPause(level)) : showTitle();
+      else if (menus.is('brief')) openLevels();
       else if (menus.pauseOpen) menus.hideAll();
-      else if (mode === 'play' && menus.anyOpen) menus.showPause();
       else if (mode === 'play') openPause();
       return;
     }
-    if (k === 'KeyI' && mode === 'play') { openDossier(); return; }
+    const onButton = e.target instanceof HTMLButtonElement;
+    if ((k === 'Enter' || k === 'NumpadEnter') && !onButton) {
+      if (menus.titleOpen) { startLevel(nextOpenLevel()); return; }
+      if (menus.is('brief')) { beginMission(); return; }
+      if (mode === 'play' && hud.resultOpen && !menus.anyOpen) { nextLevel(); return; }
+    }
+    if (k === 'KeyH' && (mode === 'play' || menus.titleOpen) && !menus.is('help')) { openHelp(); return; }
+    if (k === 'KeyI' && mode === 'play' && !menus.anyOpen) { openDossier(); return; }
     if (k === 'KeyD' && !e.ctrlKey && !e.metaKey) { toggleDemo(); return; }
     if (mode !== 'play' || menus.anyOpen) return;
     if (k === 'Space') { e.preventDefault(); startWave(); }
@@ -583,17 +682,23 @@ function boot() {
     else if (k === 'BracketLeft' && demo) jumpLevel(-1);
     else if (k === 'KeyQ') rotate(-1);
     else if (k === 'KeyE') rotate(1);
-    else if (k === 'Digit1' || k === 'Digit2' || k === 'Digit3') setStrength(+k.slice(-1));
+    else if (k === 'Digit1' || k === 'Digit2' || k === 'Digit3') { setStrength(+k.slice(-1)); coach.event('aim'); }
     else if (k === 'KeyC') flyTo(presetOrder[(presetIdx + 1) % presetOrder.length]);
     else if ((k === 'Delete' || k === 'Backspace') && st.selected) { if (editable()) { st.remove(st.selected); audio.remove(); layoutChanged(); } }
   });
 
+  /** На заставке сцена сдвинута вправо, слева — меню. */
+  function applyViewOffset() {
+    const w = window.innerWidth, hgt = window.innerHeight;
+    if (mode === 'title' && w > 900) camera.setViewOffset(w, hgt, -w * 0.22, 0, w, hgt); else camera.clearViewOffset();
+    camera.updateProjectionMatrix();
+  }
   function resize() {
     const w = window.innerWidth, hgt = window.innerHeight;
     renderer.setSize(w, hgt);
     post.setSize(w, hgt);
     camera.aspect = w / hgt;
-    camera.updateProjectionMatrix();
+    applyViewOffset();
     particleView.setScale(hgt * renderer.getPixelRatio() * 0.9);
     sky.setPixelRatio(renderer.getPixelRatio());
   }
@@ -602,7 +707,7 @@ function boot() {
   const qParam = params.get('q');
   const quality = createQuality({
     renderer, post, particles: particleView, onResize: resize, root: ui,
-    forced: qParam != null && /^[012]$/.test(qParam) ? +qParam : null,
+    forced: qParam != null && /^[012]$/.test(qParam) ? +qParam : (progress.quality ?? null),
     overlay: params.has('fps'),
   });
 
@@ -638,10 +743,13 @@ function boot() {
       }
       if (n === 6) acc = 0;
       announceStorm();
+      runComms();
       if (wave.finished) finishWave();
     }
     particleView.update(sim, sampled);
     updateLab();
+    if (coach.active) { coach.hide(menus.anyOpen || hud.resultOpen); coach.place(); }
+    if (wave && mode === 'play') hud.setTime(wave.time, flipTimes);
 
     planet.update(t, dt);
     sun.update(t, dt);
@@ -662,6 +770,7 @@ function boot() {
       if (!level.sandbox && (g.type === 'aurora' || g.type === 'split') && !auroraLit && evaluate(level, wave.score, st.layout, false).value >= g.target) {
         auroraLit = true;
         audio.aurora();
+        note('aurora', g.parts ? 'Северный овал горит. Теперь — буря.' : 'Есть сияние! Овал набрал цель.');
       }
       if (g.type === 'shield' && g.protect === 'atmosphere') {
         planet.setAtmosphere(1 - Math.min(1, wave.score.protected / wave.score.totalEnergy / (g.target * 2)));
@@ -679,10 +788,27 @@ function boot() {
       const t0 = g.delay ?? 0;
       if (wave.time >= t0 - 3 && !announced.has(`${gi}a`)) {
         announced.add(`${gi}a`);
-        hud.toast(sign > 0 ? 'Буря через 3 секунды! Тот же поток при том же законе ударит в планету. Жми L' : 'Буря через 3 секунды. Закон уже перевёрнут', 3000);
+        if (sign > 0) { hud.alert('Буря через 3 секунды', 'Тот же поток при том же законе ударит в Нептун.<br>Дёрни рычаг: <kbd>L</kbd>', 3000); hud.setLeverPulse(true); }
+        else hud.alert('Буря через 3 секунды', 'Закон уже перевёрнут — буря уйдёт мимо', 3000, 'calm');
       }
-      if (wave.time >= t0 && !announced.has(`${gi}b`)) { announced.add(`${gi}b`); hud.toast('Буря пошла', 1500); }
+      if (wave.time >= t0 && !announced.has(`${gi}b`)) {
+        announced.add(`${gi}b`);
+        hud.setLeverPulse(false);
+        hud.comms(sign > 0 ? 'Буря пошла. Закон обычный — она летит в планету.' : 'Буря пошла. Закон перевёрнут — закрутка обратная.', 3000);
+      }
     });
+  }
+
+  /** Реплики ЦУП: по времени волны из брифинга и по событиям (один раз за волну). */
+  function runComms() {
+    if (mode !== 'play') return;
+    const list = BRIEFINGS[level.id]?.comms ?? [];
+    while (commsIdx < list.length && wave.time >= list[commsIdx][0]) hud.comms(list[commsIdx++][1]);
+  }
+  function note(key, text) {
+    if (mode !== 'play' || waveNotes.has(key)) return;
+    waveNotes.add(key);
+    hud.comms(text, 2600);
   }
 
   // отладка и автотесты в браузере
@@ -697,14 +823,16 @@ function boot() {
     cam(p, tg) { fly = null; camera.position.set(...p); controls.target.set(...tg); },
     place(list) { placeList(list); layoutChanged(); },
     flipSign, toggleKind, get sign() { return sign; }, get quality() { return quality.level; }, get fps() { return quality.fps; }, get demo() { return demo; }, toggleDemo,
-    startLevel: (id) => startLevel(id === 'sandbox' ? SANDBOX : LEVEL_BY_ID[id]),
+    startLevel: (id, brief = false) => startLevel(id === 'sandbox' ? SANDBOX : LEVEL_BY_ID[id], { brief }),
+    beginMission, openLevels, get menu() { return ['title', 'map', 'brief', 'pause', 'dossier', 'help', 'settings', 'credits'].find((n) => menus.is(n)) ?? null; },
+    get coach() { return coach.step; },
     get audioState() { return audio.state; },
     get phase() { return phase; }, get st() { return st; }, get wave() { return wave; }, get mode() { return mode; },
     startWave, restart, layoutChanged, togglePredict, toggleLines, flyTo, showTitle,
   };
 
   hud.setDemo(demo);
-  if (params.has('sandbox')) startLevel(SANDBOX);
+  if (params.has('sandbox')) startLevel(SANDBOX, { brief: false });
   else if (LEVEL_BY_ID[+params.get('level')]) startLevel(LEVEL_BY_ID[+params.get('level')]);
   else showTitle();
   requestAnimationFrame(frame);

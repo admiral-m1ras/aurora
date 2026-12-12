@@ -1,0 +1,67 @@
+// Обучение по шагам: кольцо-указатель на нужном месте экрана и карточка с текстом.
+// Шаг заканчивается событием игры (until) или кнопкой «Дальше».
+
+const h = (html) => { const t = document.createElement('template'); t.innerHTML = html.trim(); return t.content.firstElementChild; };
+
+export function createCoach(root, { onSkip } = {}) {
+  const ring = h('<div class="coach-ring hidden"></div>');
+  const card = h(`<div class="coach hidden"><div class="eyebrow c-step"></div><p class="c-text"></p>
+    <div class="row"><button class="primary c-next" data-c="next">Дальше</button><button class="c-skip" data-c="skip">Пропустить обучение</button></div></div>`);
+  root.appendChild(ring); root.appendChild(card);
+  let steps = [], k = -1, title = 'Обучение';
+
+  card.addEventListener('click', (e) => {
+    const b = e.target.closest('[data-c]');
+    if (!b) return;
+    if (b.dataset.c === 'next') next();
+    else { stop(); onSkip?.(); }
+    b.blur();
+  });
+
+  function show() {
+    const s = steps[k];
+    card.querySelector('.c-step').textContent = steps.length > 1 ? `${title} · ${k + 1} / ${steps.length}` : title;
+    card.querySelector('.c-text').innerHTML = s.text;
+    card.querySelector('.c-next').classList.toggle('hidden', !!s.until && !s.manual);
+    card.querySelector('.c-next').textContent = k === steps.length - 1 ? 'Понятно' : 'Дальше';
+    card.querySelector('.c-skip').classList.toggle('hidden', steps.length < 2);
+    card.classList.remove('hidden', 'pop'); void card.offsetWidth; card.classList.add('pop');
+    place();
+  }
+  function next() { k++; if (k >= steps.length) stop(); else show(); }
+  function stop() { k = -1; steps = []; ring.classList.add('hidden'); card.classList.add('hidden'); }
+
+  /** Пересчитать положение кольца и карточки (раз в кадр). */
+  function place() {
+    if (k < 0) return;
+    const s = steps[k];
+    const a = s.anchor?.();
+    const W = innerWidth, H = innerHeight;
+    const cw = card.offsetWidth || 340, ch = card.offsetHeight || 140;
+    if (!a) {
+      ring.classList.add('hidden');
+      card.style.left = `${(W - cw) / 2}px`; card.style.top = `${H * 0.16}px`;
+      return;
+    }
+    const [x, y, r = 26] = a;
+    ring.classList.remove('hidden');
+    ring.style.left = `${x}px`; ring.style.top = `${y}px`; ring.style.setProperty('--r', `${r}px`);
+    // карточка — сбоку от цели, внутри экрана
+    let cx = x + r + 24, cy = y - ch / 2;
+    if (cx + cw > W - 16) cx = x - r - 24 - cw;
+    if (s.below) { cx = x - cw / 2; cy = y - r - ch - 22; }
+    if (s.under) { cx = x - cw / 2; cy = y + r + 22; }
+    card.style.left = `${Math.max(16, Math.min(W - cw - 16, cx))}px`;
+    card.style.top = `${Math.max(16, Math.min(H - ch - 100, cy))}px`;
+  }
+
+  return {
+    start(list, name = 'Обучение') { steps = list; title = name; k = -1; next(); },
+    /** Событие игры: если текущий шаг его ждёт — следующий шаг. */
+    event(name) { if (k >= 0 && steps[k].until === name) next(); },
+    stop, place,
+    get active() { return k >= 0; },
+    get step() { return k >= 0 ? steps[k].id : null; },
+    hide(v) { card.classList.toggle('muted', v); ring.classList.toggle('muted', v); },
+  };
+}

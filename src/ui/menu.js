@@ -1,84 +1,211 @@
-// Экраны: заставка, выбор уровня, пауза, досье.
+// Экраны: главное меню, карта миссий, брифинг, пауза, досье, «Как играть», настройки, авторы.
 import { DOSSIER, SCALE_NOTE } from '../game/dossier.js';
 import { PLANETS } from '../game/planets.js';
+import { BRIEFINGS, DIAGRAMS, HELP, PARTICLES_LEGEND, CONTROLS } from '../game/briefings.js';
 import { CREDITS, THREE_LICENSE } from './credits.js';
+import { starRules } from './hud.js';
 
 const h = (html) => { const t = document.createElement('template'); t.innerHTML = html.trim(); return t.content.firstElementChild; };
+const pad = (n) => String(n).padStart(2, '0');
+const pct = (x) => `${Math.round(x * 100)}%`;
+const sphere = (key, size = '') => `<span class="sphere pl-${key} ${size}"></span>`;
+
+/** Короткая формулировка цели для карточек. */
+export function goalLine(lv) {
+  const g = lv.goal;
+  if (g.parts) return `Волна 1 — северный овал от ${pct(g.target)}, буря — мимо планеты`;
+  if (g.type === 'split') return `Протоны на север, электроны на юг — от ${pct(g.target)} каждых`;
+  if (g.type === 'selector') return `В детектор — от ${pct(g.target)} нужных, лишних до ${pct(g.maxBad)}`;
+  if (g.type === 'shield') return g.protect === 'atmosphere' ? `Потери атмосферы — не больше ${pct(g.target)}` : `В ${lv.satellites?.length === 1 ? 'зонд' : 'спутники'} — не больше ${pct(g.target)} энергии`;
+  const pole = g.pole === 'north' ? 'северный овал' : g.pole === 'south' ? 'южный овал' : 'оба овала поровну';
+  return `${pole[0].toUpperCase() + pole.slice(1)} — от ${pct(g.target)}${g.each ? ' и протонов, и электронов' : ' энергии ветра'}`;
+}
 
 export function createMenus(root, actions) {
-  const title = h(`<div class="overlay title-screen"><div class="title-card">
-    <h1>АВРОРА</h1>
-    <p class="sub">Сила Лоренца ведёт солнечный ветер к полюсам. Поставь магнитные модули — и зажги сияние.</p>
-    <p class="law">F = q·(E + v×B)</p>
-    <div class="row center"><button class="primary big" data-m="levels">Играть</button><button class="big" data-m="sandbox">Песочница</button></div>
-    <div class="row center"><button data-m="mute" class="mute-btn"></button><button data-m="credits">Авторы</button></div>
-    <p class="small">Мышь — камера и модули. Пробел — волна. Esc — пауза.</p></div></div>`);
-  const levels = h(`<div class="overlay hidden"><div class="panel card wide"><h2>Уровни</h2><div class="level-grid"></div>
-    <div class="row center"><button data-m="title">Назад</button><button data-m="sandbox">Песочница</button></div></div></div>`);
-  const pause = h(`<div class="overlay hidden"><div class="panel card"><h2>Пауза</h2>
-    <div class="col"><button class="primary" data-m="resume">Продолжить <kbd>Esc</kbd></button>
-    <button data-m="restart">Заново <kbd>R</kbd></button>
-    <button data-m="dossier">Досье планеты <kbd>I</kbd></button>
-    <button data-m="levels">Выбор уровня</button>
-    <button data-m="mute" class="mute-btn"></button>
-    <button data-m="credits">Авторы</button>
-    <button data-m="title">В главное меню</button></div></div></div>`);
-  const dossier = h(`<div class="overlay hidden"><div class="panel card wide dossier"><h2 class="d-title"></h2><ul class="d-facts"></ul>
-    <p class="d-note"></p><p class="d-src"></p><div class="row center"><button class="primary" data-m="closeDossier">Закрыть</button></div></div></div>`);
-  const credits = h(`<div class="overlay hidden"><div class="panel card wide dossier"><h2>Авторы</h2><dl class="credits"></dl>
-    <pre class="license"></pre><div class="row center"><button class="primary" data-m="closeCredits">Закрыть</button></div></div></div>`);
+  const title = h(`<div class="overlay screen title-screen">
+    <header class="topbar"><div class="brand"><span class="logo"></span><span>Станция «Аврора»</span></div>
+      <div class="tb-right"><span class="tb-prog"></span><button class="chip mute-btn" data-m="mute"></button></div></header>
+    <div class="title-main">
+      <div class="eyebrow">Головоломка о силе Лоренца</div>
+      <h1 class="wordmark">АВРОРА</h1>
+      <p class="sub">Солнечный ветер — это заряженные частицы. Ставь модули поля, гни их пути силой Лоренца и зажигай полярные сияния на шести планетах.</p>
+      <div class="law-line"><span class="law">F = q·(E + v×B)</span><span class="law-note">главный закон игры</span></div>
+      <nav class="menu-list">
+        <button class="mi primary" data-m="continue"><span class="mi-no">01</span><span class="mi-body"><b class="mi-title">Начать миссию</b><small class="mi-sub"></small></span><span class="mi-arrow">→</span></button>
+        <button class="mi" data-m="levels"><span class="mi-no">02</span><span class="mi-body"><b>Карта миссий</b><small>10 миссий · от Земли до Нептуна</small></span><span class="mi-arrow">→</span></button>
+        <button class="mi" data-m="sandbox"><span class="mi-no">03</span><span class="mi-body"><b>Песочница</b><small>без цели, все частицы и модули</small></span><span class="mi-arrow">→</span></button>
+        <button class="mi" data-m="help"><span class="mi-no">04</span><span class="mi-body"><b>Как играть</b><small>правила, частицы, клавиши</small></span><span class="mi-arrow">→</span></button>
+        <button class="mi" data-m="settings"><span class="mi-no">05</span><span class="mi-body"><b>Настройки</b><small>звук, графика, прогресс</small></span><span class="mi-arrow">→</span></button>
+        <button class="mi" data-m="credits"><span class="mi-no">06</span><span class="mi-body"><b>Авторы</b><small>и лицензии</small></span><span class="mi-arrow">→</span></button>
+      </nav></div>
+    <footer class="title-foot"><span><kbd>Enter</kbd> начать</span><span><kbd>D</kbd> режим показа</span><span><kbd>H</kbd> помощь</span><span class="tf-live"><i></i>вживую: первая миссия на фоне</span></footer></div>`);
+
+  const map = h(`<div class="overlay screen map-screen hidden">
+    <header class="screen-head"><button class="back" data-m="title">← Меню</button><div><div class="eyebrow">Карта миссий</div><h2>Путь через Солнечную систему</h2></div><span class="map-prog"></span></header>
+    <div class="route"><svg class="route-line" viewBox="0 0 100 100" preserveAspectRatio="none"><polyline/></svg><div class="nodes"></div></div>
+    <div class="map-detail panel"></div></div>`);
+
+  const brief = h(`<div class="overlay screen brief-screen hidden"><div class="brief">
+    <div class="eyebrow b-eyebrow"></div>
+    <div class="b-planet"></div>
+    <h2 class="b-title"></h2>
+    <p class="b-story"></p>
+    <section class="b-task"><div class="eyebrow">Задача</div><p class="b-goal"></p><ul class="b-stars"></ul></section>
+    <section class="b-new"><div class="eyebrow">Новое</div><div class="b-new-grid"><div><h3></h3><p></p></div><div class="b-dg"></div></div></section>
+    <div class="row b-buttons"><button class="primary big" data-m="go">Начать миссию <kbd>Enter</kbd></button><button data-m="dossier">Досье планеты</button><button data-m="levels">Карта</button></div>
+  </div></div>`);
+
+  const pause = h(`<div class="overlay screen pause-screen hidden"><div class="panel card pause-card">
+    <div class="eyebrow p-eyebrow">Пауза</div><h2 class="p-title">Пауза</h2>
+    <div class="col">
+      <button class="primary" data-m="resume">Продолжить <kbd>Esc</kbd></button>
+      <button data-m="restart">Заново <kbd>R</kbd></button>
+      <button data-m="briefAgain">Брифинг миссии</button>
+      <button data-m="help">Как играть <kbd>H</kbd></button>
+      <button data-m="dossier">Досье планеты <kbd>I</kbd></button>
+      <button data-m="levels">Карта миссий</button>
+      <button data-m="settings">Настройки</button>
+      <button data-m="title">Главное меню</button></div></div></div>`);
+
+  const dossier = h(`<div class="overlay screen hidden"><div class="panel card wide dossier"><div class="d-head"><span class="d-sphere"></span><div><div class="eyebrow">Досье планеты</div><h2 class="d-title"></h2></div></div><ul class="d-facts"></ul>
+    <p class="d-note"></p><p class="d-src"></p><div class="row center"><button class="primary" data-m="closeDossier">Закрыть <kbd>Esc</kbd></button></div></div></div>`);
+
+  const help = h(`<div class="overlay screen help-screen hidden"><div class="panel card wide help">
+    <div class="eyebrow">Инструктаж</div><h2>Как играть</h2>
+    <div class="help-grid">${HELP.map((x, i) => `<article><div class="hg-no">${pad(i + 1)}</div><h3>${x.title}</h3><p>${x.text}</p>${DIAGRAMS[x.diagram]}</article>`).join('')}</div>
+    <div class="help-cols"><div><div class="eyebrow">Частицы</div><ul class="legend">${PARTICLES_LEGEND.map(([k, n, d]) => `<li><i class="pt pt-${k}"></i><b>${n}</b><span>${d}</span></li>`).join('')}</ul></div>
+    <div><div class="eyebrow">Управление</div><dl class="keys">${CONTROLS.map(([k, d]) => `<dt>${k}</dt><dd>${d}</dd>`).join('')}</dl></div></div>
+    <div class="row center"><button class="primary" data-m="closeHelp">Понятно <kbd>Esc</kbd></button></div></div></div>`);
+
+  const settings = h(`<div class="overlay screen hidden"><div class="panel card settings">
+    <div class="eyebrow">Настройки</div><h2>Станция</h2>
+    <div class="set-row"><span>Звук</span><button class="chip mute-btn" data-m="mute"></button></div>
+    <div class="set-row"><span>Графика</span><div class="seg q-seg">${[['auto', 'Авто'], ['0', 'Низкая'], ['1', 'Средняя'], ['2', 'Высокая']].map(([v, n]) => `<button data-m="quality" data-q="${v}">${n}</button>`).join('')}</div></div>
+    <div class="set-row"><span>Миссии</span><button class="chip" data-m="unlockAll">Открыть все</button></div>
+    <div class="set-row"><span>Прогресс</span><button class="chip danger" data-m="reset">Сбросить звёзды</button></div>
+    <p class="set-note">Счётчик кадров — клавиша <kbd>\`</kbd> (Ё).</p>
+    <div class="row center"><button class="primary" data-m="closeSettings">Готово <kbd>Esc</kbd></button></div></div></div>`);
+
+  const credits = h(`<div class="overlay screen hidden"><div class="panel card wide dossier"><div class="eyebrow">Титры</div><h2>Авторы</h2><dl class="credits"></dl>
+    <pre class="license"></pre><div class="row center"><button class="primary" data-m="closeCredits">Закрыть <kbd>Esc</kbd></button></div></div></div>`);
   credits.querySelector('.credits').innerHTML = CREDITS.map(([k, v]) => `<dt>${k}</dt><dd>${v}</dd>`).join('');
   credits.querySelector('.license').textContent = THREE_LICENSE;
-  for (const el of [title, levels, pause, dossier, credits]) root.appendChild(el);
 
+  const all = [title, map, brief, pause, dossier, help, settings, credits];
+  for (const el of all) root.appendChild(el);
+
+  let selectedId = 1, mapData = null, resetArmed = false;
   root.addEventListener('click', (e) => {
     const b = e.target.closest('[data-m]');
     if (!b) return;
     actions.click?.();
     const m = b.dataset.m;
-    if (m === 'level') actions.level(+b.dataset.id);
-    else actions[m]?.();
+    if (m === 'node') selectNode(+b.dataset.id);
+    else if (m === 'brief') actions.brief(+b.dataset.id);
+    else if (m === 'quality') actions.quality(b.dataset.q === 'auto' ? null : +b.dataset.q);
+    else if (m === 'reset') {
+      if (!resetArmed) { resetArmed = true; b.textContent = 'Точно? Нажми ещё раз'; setTimeout(() => { resetArmed = false; b.textContent = 'Сбросить звёзды'; }, 3000); }
+      else { resetArmed = false; b.textContent = 'Сброшено'; actions.reset(); }
+    } else actions[m]?.();
     b.blur();
   });
 
   function setMuteLabels(muted) {
-    root.querySelectorAll('.mute-btn').forEach((b) => (b.textContent = muted ? 'Звук: выкл (M)' : 'Звук: вкл (M)'));
+    root.querySelectorAll('.mute-btn').forEach((b) => (b.innerHTML = muted ? '<i class="snd off"></i>Звук выкл · M' : '<i class="snd"></i>Звук вкл · M'));
+  }
+  let current = null;
+  function only(el) {
+    current = el;
+    for (const x of all) x.classList.toggle('hidden', x !== el);
+    if (el) { el.classList.remove('enter'); void el.offsetWidth; el.classList.add('enter'); (el.querySelector('button.primary') ?? el.querySelector('button'))?.focus({ preventScroll: true }); }
   }
 
-  const all = [title, levels, pause, dossier, credits];
-  function only(el) { for (const x of all) x.classList.toggle('hidden', x !== el); if (el) el.querySelector('button')?.focus(); }
+  function selectNode(id) {
+    const d = mapData;
+    const lv = d.list.find((x) => x.id === id);
+    if (!lv) return;
+    selectedId = id;
+    map.querySelectorAll('.node').forEach((n) => n.classList.toggle('sel', +n.dataset.id === id));
+    const open = d.unlocked(id), n = d.stars[id] ?? 0, pl = PLANETS[lv.planet];
+    const det = map.querySelector('.map-detail');
+    det.innerHTML = `<div class="md-left">${sphere(lv.planet, 'lg')}</div>
+      <div class="md-body"><div class="eyebrow">Миссия ${pad(id)} · ${pl.name}</div><h3>${lv.name}</h3>
+      <p>${open ? goalLine(lv) : 'Пройди предыдущую миссию, чтобы открыть эту.'}</p>
+      <div class="md-stars">${starRules(lv).map((r, i) => `<span class="${i < n ? 'on' : ''}">★ ${r}</span>`).join('')}</div></div>
+      <div class="md-go">${open ? `<button class="primary big" data-m="brief" data-id="${id}">Брифинг <span class="mi-arrow">→</span></button>` : '<span class="lock-note">Закрыто</span>'}</div>`;
+  }
 
   return {
     setMuteLabels,
-    showTitle() { only(title); },
-    showLevels(list, stars) {
-      const grid = levels.querySelector('.level-grid');
-      grid.innerHTML = '';
-      for (const lv of list) {
-        const n = stars[lv.id] ?? 0;
-        const b = h(`<button class="level-card" data-m="level" data-id="${lv.id}">
-          <span class="lc-num">${lv.id}</span><span class="lc-name">${lv.name}</span>
-          <span class="lc-planet">${PLANETS[lv.planet].name}</span>
-          <span class="lc-stars">${[1, 2, 3].map((i) => `<span class="${i <= n ? '' : 'off'}">★</span>`).join('')}</span></button>`);
-        grid.appendChild(b);
-      }
-      only(levels);
+    setQuality(q) { settings.querySelectorAll('[data-q]').forEach((b) => b.classList.toggle('on', b.dataset.q === (q == null ? 'auto' : String(q)))); },
+    showTitle({ next, done, total, stars, maxStars }) {
+      title.querySelector('.mi-title').textContent = done === 0 ? 'Начать миссию' : done >= total ? 'Пройти миссию снова' : 'Продолжить';
+      title.querySelector('.mi-sub').textContent = `Миссия ${pad(next.id)} · ${next.name} · ${PLANETS[next.planet].name}`;
+      title.querySelector('.tb-prog').innerHTML = `<b>${done}</b>/${total} миссий · <b>★ ${stars}</b>/${maxStars}`;
+      only(title);
     },
-    showPause() { only(pause); },
+    showMap(data) {
+      mapData = data;
+      const nodes = map.querySelector('.nodes');
+      nodes.innerHTML = '';
+      const pts = data.list.map((lv, i) => [6 + i * (88 / (data.list.length - 1)), i % 2 ? 62 : 36]);
+      map.querySelector('polyline').setAttribute('points', pts.map((p) => p.join(',')).join(' '));
+      data.list.forEach((lv, i) => {
+        const n = data.stars[lv.id] ?? 0, open = data.unlocked(lv.id);
+        nodes.appendChild(h(`<button class="node ${open ? '' : 'locked'} ${n ? 'done' : ''}" data-m="node" data-id="${lv.id}" style="left:${pts[i][0]}%;top:${pts[i][1]}%;--d:${i * 50}ms">
+          ${sphere(lv.planet)}<span class="n-no">${pad(lv.id)}</span><span class="n-name">${lv.name}</span>
+          <span class="n-stars">${[1, 2, 3].map((k) => `<i class="${k <= n ? 'on' : ''}">★</i>`).join('')}</span></button>`));
+      });
+      const done = data.list.filter((l) => data.stars[l.id]).length;
+      map.querySelector('.map-prog').innerHTML = `<b>${done}</b> / ${data.list.length} пройдено`;
+      only(map);
+      selectNode(data.unlocked(data.focus) ? data.focus : 1);
+      map.querySelector(`.node[data-id="${selectedId}"]`)?.focus({ preventScroll: true });
+    },
+    showBriefing(lv, total) {
+      const b = BRIEFINGS[lv.id];
+      const pl = PLANETS[lv.planet];
+      brief.querySelector('.b-eyebrow').textContent = `Брифинг · миссия ${pad(lv.id)} / ${pad(total)}`;
+      brief.querySelector('.b-planet').innerHTML = `${sphere(lv.planet)}<span>${pl.name}</span>`;
+      brief.querySelector('.b-title').textContent = lv.name;
+      brief.querySelector('.b-story').textContent = b?.story ?? lv.text;
+      brief.querySelector('.b-goal').textContent = goalLine(lv) + `. Модулей до ${lv.budget.modules}, бюджет силы ${lv.budget.strength}.`;
+      brief.querySelector('.b-stars').innerHTML = starRules(lv).map((r) => `<li>★ ${r}</li>`).join('');
+      const nw = brief.querySelector('.b-new');
+      nw.classList.toggle('hidden', !b?.fresh);
+      if (b?.fresh) {
+        nw.querySelector('h3').textContent = b.fresh.title;
+        nw.querySelector('p').textContent = b.fresh.text;
+        nw.querySelector('.b-dg').innerHTML = DIAGRAMS[b.fresh.diagram] ?? '';
+      }
+      brief.classList.toggle('storm', !!lv.goal.parts);
+      only(brief);
+    },
+    showPause(lv) {
+      pause.querySelector('.p-eyebrow').textContent = lv.sandbox ? 'Пауза · песочница' : `Пауза · миссия ${pad(lv.id)}`;
+      pause.querySelector('.p-title').textContent = lv.name;
+      pause.querySelector('[data-m=briefAgain]').classList.toggle('hidden', !!lv.sandbox);
+      only(pause);
+    },
     showDossier(planetKey) {
       const d = DOSSIER[planetKey];
-      dossier.querySelector('.d-title').textContent = `Досье: ${d.title}`;
+      dossier.querySelector('.d-sphere').innerHTML = sphere(planetKey, 'lg');
+      dossier.querySelector('.d-title').textContent = d.title;
       dossier.querySelector('.d-facts').innerHTML = d.facts.map((f) => `<li>${f}</li>`).join('');
       dossier.querySelector('.d-note').textContent = SCALE_NOTE;
       dossier.querySelector('.d-src').textContent = `Источники: ${d.sources.join('; ')}.`;
       only(dossier);
     },
+    showHelp() { only(help); },
+    showSettings() { only(settings); },
+    showCredits() { only(credits); },
     hideAll() { only(null); },
-    get anyOpen() { return all.some((x) => !x.classList.contains('hidden')); },
-    get titleOpen() { return !title.classList.contains('hidden'); },
-    get pauseOpen() { return !pause.classList.contains('hidden'); },
-    showCredits() { only(credits); credits.querySelector('button').focus(); },
-    get creditsOpen() { return !credits.classList.contains('hidden'); },
-    get dossierOpen() { return !dossier.classList.contains('hidden'); },
+    get current() { return current; },
+    is(name) { return current === { title, map, brief, pause, dossier, help, settings, credits }[name]; },
+    get anyOpen() { return current != null; },
+    get titleOpen() { return current === title; },
+    get pauseOpen() { return current === pause; },
+    get creditsOpen() { return current === credits; },
+    get dossierOpen() { return current === dossier; },
   };
 }
