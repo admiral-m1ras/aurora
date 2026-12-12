@@ -104,3 +104,8 @@ button.lever.cooling::after { content: ''; position: absolute; left: 0; bottom: 
 .flip-flash.pos { background: radial-gradient(circle at 50% 50%, rgba(102, 204, 255, 0) 30%, rgba(102, 204, 255, 0.3) 100%); }
 .flip-flash.go { animation: flipflash 0.9s ease-out; }
 @keyframes flipflash { 0% { opacity: 1; } 100% { opacity: 0; } }
+.fps-box { position: absolute; left: 50%; top: 64px; transform: translateX(-50%); font: 12px/1.4 ui-monospace, Consolas, monospace; color: var(--good); background: rgba(0, 0, 0, 0.55); padding: 3px 10px; border-radius: 6px; white-space: nowrap; }
+#ui > .fps-box { pointer-events: none; }
+.credits dt { color: var(--accent); margin-top: 8px; font-weight: 600; }
+.credits dd { margin: 2px 0 0 0; color: var(--fg); }
+.license { max-height: 160px; overflow: auto; font-size: 11px; color: var(--dim); white-space: pre-wrap; background: rgba(0,0,0,0.3); padding: 8px; border-radius: 6px; }

@@ -1,7 +1,7 @@
 {
   "name": "aurora",
   "private": true,
-  "version": "0.1.0",
+  "version": "1.0.0",
   "type": "module",
   "description": "Аврора — браузерная 3D-головоломка про силу Лоренца и полярные сияния",
   "scripts": {
@@ -9,7 +9,8 @@
     "build": "vite build",
     "preview": "vite preview",
     "test": "node --test",
-    "verify-levels": "node scripts/verify-levels.mjs"
+    "verify-levels": "node scripts/verify-levels.mjs",
+    "zip": "vite build && node scripts/zip.mjs"
   },
   "engines": {
     "node": ">=20.19"

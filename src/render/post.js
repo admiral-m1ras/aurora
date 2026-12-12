@@ -10,12 +10,18 @@ export function createPost(renderer, scene, camera) {
   composer.addPass(new RenderPass(scene, camera));
   const bloom = new UnrealBloomPass(new THREE.Vector2(256, 256), 0.7, 0.5, 0.35);
   const setSize = bloom.setSize.bind(bloom);
-  bloom.setSize = (w, h) => setSize(Math.max(1, Math.round(w / 2)), Math.max(1, Math.round(h / 2)));
+  let div = 2; // bloom в половинном разрешении, на слабом железе — в четверть
+  bloom.setSize = (w, h) => setSize(Math.max(1, Math.round(w / div)), Math.max(1, Math.round(h / div)));
   composer.addPass(bloom);
   composer.addPass(new OutputPass());
   return {
     composer, bloom,
     setSize(w, h) { composer.setSize(w, h); },
+    /** Качество свечения: 0 — выкл, 1 — четверть разрешения, 2 — половина. */
+    setBloomLevel(level) {
+      bloom.enabled = level > 0;
+      div = level >= 2 ? 2 : 4;
+    },
     render() { composer.render(); },
   };
 }

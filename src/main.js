@@ -23,6 +23,7 @@ import { createLabView } from './render/labview.js';
 import { createPost } from './render/post.js';
 import { createGate } from './render/gate.js';
 import { createShockwave } from './render/shockwave.js';
+import { createQuality } from './render/quality.js';
 import { createHud } from './ui/hud.js';
 import { createMenus } from './ui/menu.js';
 import { createLabPanel } from './ui/lab.js';
@@ -125,6 +126,8 @@ function boot() {
     dossier: () => openDossier(),
     closeDossier: () => (mode === 'play' ? menus.hideAll() : showTitle()),
     mute: () => toggleMute(),
+    credits: () => menus.showCredits(),
+    closeCredits: () => (mode === 'play' ? menus.showPause() : menus.showTitle()),
   });
   menus.setMuteLabels(audio.muted);
   const lab = createLabPanel(ui, () => closeLab());
@@ -170,7 +173,10 @@ function boot() {
       st.selected = null;
       layoutChanged();
     }
-    flyTo('side');
+    // облёт при старте уровня: камера заходит издалека, со стороны Солнца
+    camera.position.set(-16, 7, 20);
+    controls.target.set(-4, 0, 0);
+    flyTo('side', demo ? 0.8 : 2.4, 2.5);
     hud.toast(lv.sandbox ? 'Песочница: ставь модули и запускай волну' : `Уровень ${lv.id}: ${lv.name}${demo ? ' · раскладка готова, Пробел — волна' : ''}`, 2200);
     try { history.replaceState(null, '', lv.sandbox ? '?sandbox' : `?level=${lv.id}`); } catch { /* file:// */ }
   }
@@ -215,6 +221,7 @@ function boot() {
   }
 
   function restart() {
+    if (mode === 'play') controls.autoRotate = false;
     phase = 'edit';
     wave = null;
     setSignQuiet(1);
@@ -276,6 +283,7 @@ function boot() {
     }
     if (res.win) {
       audio.win();
+      victoryShot();
       const prev = progress.stars[level.id] ?? 0;
       if (res.stars > prev) { progress.stars[level.id] = res.stars; saveProgress(progress); }
     } else audio.lose();
@@ -435,10 +443,33 @@ function boot() {
   const presetOrder = ['side', 'sun', 'pole'];
   let presetIdx = 0;
   let fly = null;
-  function flyTo(name) {
+  function flyTo(name, dur, arc = 0) {
     const p = PRESETS[name];
     presetIdx = presetOrder.indexOf(name);
-    fly = { t: 0, from: camera.position.clone(), fromT: controls.target.clone(), to: new THREE.Vector3(...p.pos), toT: new THREE.Vector3(...p.target) };
+    flyToPos(p.pos, p.target, dur, arc);
+  }
+  function flyToPos(pos, target, dur = demo ? 0.55 : 0.9, arc = 0) {
+    controls.autoRotate = false;
+    fly = { t: 0, dur, arc, from: camera.position.clone(), fromT: controls.target.clone(), to: new THREE.Vector3(...pos), toT: new THREE.Vector3(...target) };
+  }
+  /** Кадр победы: камера уходит к овалу, где горит сияние, и медленно облетает планету. */
+  function victoryShot() {
+    const g = level.goal;
+    const ax = new THREE.Vector3(...field.axis);
+    const pole = (g.type === 'aurora' && g.pole === 'south') ? -1 : 1;
+    const auroraGoal = (g.type === 'aurora' || g.type === 'split') && planetDef.B0 > 0;
+    if (auroraGoal && !(g.pole === 'both' || g.type === 'split')) {
+      const a = ax.clone().multiplyScalar(pole);
+      const side = new THREE.Vector3(-0.6, 0, 0.8).addScaledVector(a, -new THREE.Vector3(-0.6, 0, 0.8).dot(a)).normalize();
+      // сверху-сбоку на овал; сдвиг вверх опускает планету в кадре ниже карточки результата
+      const lift = new THREE.Vector3(0, 1.4, 0);
+      const pos = a.clone().multiplyScalar(5.2).addScaledVector(side, 3.2).add(lift);
+      const tgt = a.clone().multiplyScalar(0.8).add(lift);
+      flyToPos(pos.toArray(), tgt.toArray(), 1.8, 0.6);
+    } else {
+      flyToPos([-5.5, 2.2, 8.5], [-0.6, 0, 0], 1.8, 0.8);
+    }
+    fly.after = () => { controls.autoRotate = true; };
   }
 
   // --- ввод
@@ -471,7 +502,7 @@ function boot() {
   }
   const canvas = renderer.domElement;
   canvas.addEventListener('pointermove', (e) => pick(e));
-  canvas.addEventListener('pointerdown', (e) => { downAt = [e.clientX, e.clientY, e.button]; });
+  canvas.addEventListener('pointerdown', (e) => { downAt = [e.clientX, e.clientY, e.button]; if (mode === 'play') controls.autoRotate = false; });
   canvas.addEventListener('pointerup', (e) => {
     if (!downAt || Math.hypot(e.clientX - downAt[0], e.clientY - downAt[1]) > 5) { downAt = null; return; }
     const button = downAt[2];
@@ -528,8 +559,10 @@ function boot() {
     if (e.target.closest && e.target.closest('input, textarea')) return;
     const k = e.code;
     if (k === 'KeyM') { toggleMute(); return; }
+    if (k === 'Backquote') { quality.toggleOverlay(); return; }
     if (k === 'Escape') {
       if (lab.open) closeLab();
+      else if (menus.creditsOpen) mode === 'play' ? menus.showPause() : menus.showTitle();
       else if (menus.dossierOpen) mode === 'play' ? menus.hideAll() : showTitle();
       else if (menus.pauseOpen) menus.hideAll();
       else if (mode === 'play' && menus.anyOpen) menus.showPause();
@@ -566,6 +599,12 @@ function boot() {
   }
   window.addEventListener('resize', resize);
   resize();
+  const qParam = params.get('q');
+  const quality = createQuality({
+    renderer, post, particles: particleView, onResize: resize, root: ui,
+    forced: qParam != null && /^[012]$/.test(qParam) ? +qParam : null,
+    overlay: params.has('fps'),
+  });
 
   // --- цикл
   const timer = new THREE.Timer();
@@ -573,14 +612,16 @@ function boot() {
   let t = 0, uiTimer = 0;
   function frame(ts) {
     timer.update(ts);
+    quality.tick();
     const dt = Math.min(timer.getDelta(), 0.1);
     t += dt;
     if (fly) {
-      fly.t = Math.min(1, fly.t + dt / (demo ? 0.55 : 0.9));
+      fly.t = Math.min(1, fly.t + dt / (fly.dur ?? (demo ? 0.55 : 0.9)));
       const k = fly.t * fly.t * (3 - 2 * fly.t);
       camera.position.lerpVectors(fly.from, fly.to, k);
+      if (fly.arc) camera.position.y += Math.sin(Math.PI * k) * fly.arc;
       controls.target.lerpVectors(fly.fromT, fly.toT, k);
-      if (fly.t >= 1) fly = null;
+      if (fly.t >= 1) { const after = fly.after; fly = null; after && after(); }
     }
     controls.update();
     sky.follow(camera);
@@ -655,7 +696,7 @@ function boot() {
     advance(sec) { for (let k = 0; k < sec / PHYS_DT && wave && !wave.finished; k++) { wave.step(); particleView.update(sim, k % 2 === 0); } },
     cam(p, tg) { fly = null; camera.position.set(...p); controls.target.set(...tg); },
     place(list) { placeList(list); layoutChanged(); },
-    flipSign, toggleKind, get sign() { return sign; }, get demo() { return demo; }, toggleDemo,
+    flipSign, toggleKind, get sign() { return sign; }, get quality() { return quality.level; }, get fps() { return quality.fps; }, get demo() { return demo; }, toggleDemo,
     startLevel: (id) => startLevel(id === 'sandbox' ? SANDBOX : LEVEL_BY_ID[id]),
     get audioState() { return audio.state; },
     get phase() { return phase; }, get st() { return st; }, get wave() { return wave; }, get mode() { return mode; },

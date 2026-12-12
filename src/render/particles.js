@@ -87,9 +87,10 @@ export function createParticleView(capacity, trailSlots = 160, trailLen = 28) {
   const particleSlot = new Int32Array(capacity).fill(-1);
   let colorSign = 1;
   let palette = SPECIES_COLORS;
+  let trailLimit = trailSlots; // сколько трасс рисовать (меньше на слабом железе)
 
   function track(i, sim) {
-    for (let s = 0; s < trailSlots; s++) {
+    for (let s = 0; s < trailLimit; s++) {
       if (slotParticle[s] === -1 && slotFade[s] === 0) {
         slotParticle[s] = i; slotUid[s] = sim.uid[i]; slotSpecies[s] = sim.species[i];
         head[s] = 0; filled[s] = 0; particleSlot[i] = s;
@@ -169,6 +170,7 @@ export function createParticleView(capacity, trailSlots = 160, trailLen = 28) {
   return {
     group, track, untrack, update, clear,
     setScale(h) { uniforms.scale.value = h; },
+    setTrailLimit(n) { trailLimit = Math.max(0, Math.min(trailSlots, n)); },
     get colorSign() { return colorSign; },
     /** Знак силы: при −1 цвета точек и трасс меняются. */
     setSign(sign) {
