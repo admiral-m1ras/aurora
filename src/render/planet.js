@@ -1,0 +1,137 @@
+// Процедурная Земля: поверхность, облака, атмосфера со свечением по Френелю.
+import * as THREE from 'three';
+import { NOISE } from './glsl.js';
+
+const surfaceVert = /* glsl */ `
+varying vec3 vObj;
+varying vec3 vN;
+varying vec3 vW;
+void main() {
+  vObj = position;
+  vN = normalize(mat3(modelMatrix) * normal);
+  vec4 w = modelMatrix * vec4(position, 1.0);
+  vW = w.xyz;
+  gl_Position = projectionMatrix * viewMatrix * w;
+}`;
+
+const earthFrag = /* glsl */ `
+uniform vec3 sunDir;
+uniform float time;
+varying vec3 vObj;
+varying vec3 vN;
+varying vec3 vW;
+${NOISE}
+void main() {
+  vec3 p = normalize(vObj);
+  float h = fbm(p * 1.7 + vec3(3.0)) + 0.18 * fbm(p * 6.0);
+  float sea = 0.62;
+  float land = smoothstep(sea, sea + 0.015, h);
+  float lat = abs(p.y);
+  // океан: глубже — темнее
+  vec3 deep = vec3(0.01, 0.05, 0.16);
+  vec3 shallow = vec3(0.03, 0.22, 0.38);
+  vec3 ocean = mix(deep, shallow, smoothstep(sea - 0.12, sea, h));
+  // суша: зелень, степь, пустыня, горы
+  float dry = fbm(p * 3.1 + vec3(7.0));
+  vec3 green = vec3(0.07, 0.20, 0.06);
+  vec3 steppe = vec3(0.30, 0.28, 0.13);
+  vec3 desert = vec3(0.55, 0.42, 0.24);
+  vec3 ground = mix(green, steppe, smoothstep(0.42, 0.58, dry));
+  ground = mix(ground, desert, smoothstep(0.58, 0.68, dry) * (1.0 - smoothstep(0.35, 0.6, lat)));
+  ground = mix(ground, vec3(0.35, 0.33, 0.31), smoothstep(0.78, 0.9, h));
+  vec3 col = mix(ocean, ground, land);
+  // полярные шапки
+  float ice = smoothstep(0.80, 0.86, lat + 0.06 * fbm(p * 8.0));
+  col = mix(col, vec3(0.85, 0.9, 0.95), ice);
+
+  vec3 N = normalize(vN);
+  vec3 V = normalize(cameraPosition - vW);
+  float nd = dot(N, sunDir);
+  float day = smoothstep(-0.12, 0.22, nd);
+  vec3 lit = col * (0.03 + 1.0 * max(nd, 0.0));
+  // блик на воде
+  vec3 H = normalize(sunDir + V);
+  float spec = pow(max(dot(N, H), 0.0), 60.0) * (1.0 - land) * (1.0 - ice);
+  lit += vec3(1.0, 0.9, 0.7) * spec * 0.6 * day;
+  // огни городов на ночной стороне
+  float cityMask = land * (1.0 - ice) * smoothstep(0.55, 0.75, fbm(p * 9.0 + vec3(2.0)));
+  float sparks = smoothstep(0.62, 0.8, vnoise(p * 140.0)) * cityMask;
+  vec3 night = vec3(1.0, 0.68, 0.3) * sparks * 1.4;
+  col = lit * day + night * (1.0 - day) + col * 0.015;
+  // красноватый край терминатора
+  col += vec3(0.35, 0.12, 0.03) * (1.0 - abs(nd) * 6.0) * 0.08 * step(-0.17, nd);
+  gl_FragColor = vec4(col, 1.0);
+}`;
+
+const cloudFrag = /* glsl */ `
+uniform vec3 sunDir;
+uniform float time;
+varying vec3 vObj;
+varying vec3 vN;
+varying vec3 vW;
+${NOISE}
+void main() {
+  vec3 p = normalize(vObj);
+  vec3 q = p * 2.6 + vec3(time * 0.01, 0.0, time * 0.006);
+  float c = fbm(q + 0.6 * vec3(fbm(q * 1.3), fbm(q * 1.3 + 4.0), 0.0));
+  float a = smoothstep(0.52, 0.78, c) * 0.85;
+  vec3 N = normalize(vN);
+  float nd = dot(N, sunDir);
+  float day = smoothstep(-0.1, 0.25, nd);
+  vec3 col = vec3(1.0) * (0.02 + 0.9 * max(nd, 0.0));
+  gl_FragColor = vec4(col, a * (0.15 + 0.85 * day));
+}`;
+
+const atmoFrag = /* glsl */ `
+uniform vec3 sunDir;
+uniform vec3 color;
+uniform float power;
+varying vec3 vN;
+varying vec3 vW;
+varying vec3 vObj;
+void main() {
+  vec3 N = normalize(vN);
+  vec3 V = normalize(cameraPosition - vW);
+  float fr = 1.0 - max(dot(N, V), 0.0);
+  float rim = pow(fr, power);
+  float day = smoothstep(-0.35, 0.4, dot(N, sunDir));
+  vec3 col = color * rim * (0.05 + 0.9 * day);
+  gl_FragColor = vec4(col, 1.0);
+}`;
+
+export function createPlanet(def) {
+  const group = new THREE.Group();
+  const spin = new THREE.Group(); // вращается вокруг оси Y
+  group.add(spin);
+  const sunDir = new THREE.Vector3(-1, 0, 0);
+  const uniforms = { sunDir: { value: sunDir }, time: { value: 0 } };
+
+  const geo = new THREE.SphereGeometry(def.R, 128, 96);
+  const surface = new THREE.Mesh(geo, new THREE.ShaderMaterial({
+    uniforms, vertexShader: surfaceVert, fragmentShader: earthFrag,
+  }));
+  spin.add(surface);
+
+  const clouds = new THREE.Mesh(new THREE.SphereGeometry(def.R * 1.012, 96, 64), new THREE.ShaderMaterial({
+    uniforms, vertexShader: surfaceVert, fragmentShader: cloudFrag,
+    transparent: true, depthWrite: false,
+  }));
+  spin.add(clouds);
+
+  const atmo = new THREE.Mesh(new THREE.SphereGeometry(def.R * 1.045, 96, 64), new THREE.ShaderMaterial({
+    uniforms: { sunDir: uniforms.sunDir, color: { value: new THREE.Color(0.3, 0.6, 1.0) }, power: { value: 3.2 } },
+    vertexShader: surfaceVert, fragmentShader: atmoFrag,
+    transparent: true, blending: THREE.AdditiveBlending, depthWrite: false,
+  }));
+  group.add(atmo);
+
+  return {
+    group,
+    update(t, dt) {
+      uniforms.time.value = t;
+      spin.rotation.y += (dt * Math.PI * 2) / def.rotationPeriod;
+      clouds.rotation.y += dt * 0.004;
+    },
+    setSunDir(v) { sunDir.copy(v).normalize(); },
+  };
+}
