@@ -112,7 +112,7 @@ export function buildField(planet, modules = [], units = { bUnit: 1, eUnit: 1 })
     return out;
   }
 
-  return { B, E, hasE: nE > 0, R, axis: ax, offset: off };
+  return { B, E, hasE: nE > 0, R, B0, axis: ax, offset: off };
 }
 
 /** Магнитная широта точки (градусы) относительно оси диполя, со знаком: + север. */

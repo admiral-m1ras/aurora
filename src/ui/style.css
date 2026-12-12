@@ -16,7 +16,8 @@ html, body { margin: 0; height: 100%; overflow: hidden; background: #02040a; col
 .top-left p { margin: 4px 0; font-size: 14px; line-height: 1.4; color: #cfdcf2; }
 .top-left .hint { color: var(--dim); font-size: 13px; }
 .top-right { position: absolute; top: 14px; right: 14px; width: 270px; }
-.meter-label { display: flex; justify-content: space-between; font-size: 13px; color: var(--dim); margin-bottom: 4px; }
+.meter-label { display: flex; justify-content: space-between; gap: 8px; font-size: 13px; color: var(--dim); margin-bottom: 4px; white-space: nowrap; }
+.meter-label .m-val { color: var(--fg); }
 .meter { position: relative; height: 14px; background: rgba(255,255,255,0.07); border-radius: 7px; overflow: hidden; margin-bottom: 10px; }
 .meter .fill { position: absolute; inset: 0 auto 0 0; width: 0; background: linear-gradient(90deg, #2fe38f, #b4ff7a); transition: width 0.15s; }
 .meter .mark { position: absolute; top: -2px; bottom: -2px; width: 2px; background: #fff; opacity: 0.85; }
@@ -53,3 +54,37 @@ kbd { font-family: ui-monospace, monospace; font-size: 12px; background: rgba(25
 .title-screen h1 { font-size: 64px; margin: 0; letter-spacing: 4px; font-weight: 300; }
 .title-screen .sub { color: var(--dim); margin: 8px 0 24px; }
 .nowebgl { position: fixed; inset: 0; display: flex; align-items: center; justify-content: center; padding: 30px; text-align: center; font-size: 18px; line-height: 1.5; }
+/* --- экраны меню */
+.title-screen { background: radial-gradient(ellipse at 50% 60%, rgba(2,4,10,0) 0%, rgba(2,4,10,0.55) 75%); align-items: flex-end; justify-content: flex-start; padding: 0 0 8vh 7vw; }
+.title-card { max-width: 560px; }
+.title-screen h1 { font-size: clamp(48px, 9vw, 96px); margin: 0; letter-spacing: 0.18em; font-weight: 250; text-shadow: 0 0 30px rgba(120, 255, 190, 0.45); }
+.title-screen .sub { color: #cfdcf2; font-size: 18px; line-height: 1.45; margin: 10px 0 6px; }
+.title-screen .law { font-family: 'Cambria Math', 'Times New Roman', serif; font-size: 26px; color: var(--good); margin: 6px 0 18px; }
+.title-screen .small { color: var(--dim); font-size: 13px; }
+.row.center { justify-content: center; }
+.title-card .row.center { justify-content: flex-start; }
+button.big { font-size: 18px; padding: 12px 22px; }
+.col { display: flex; flex-direction: column; gap: 8px; margin-top: 10px; }
+.card.wide { max-width: 760px; width: 92vw; }
+.level-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 10px; margin: 14px 0; }
+.level-card { flex-direction: column; align-items: flex-start; gap: 4px; padding: 12px; min-height: 110px; text-align: left; }
+.lc-num { font-size: 22px; color: var(--accent); font-weight: 700; }
+.lc-name { font-size: 15px; }
+.lc-planet { font-size: 12px; color: var(--dim); }
+.lc-stars { color: #ffd76b; letter-spacing: 2px; }
+.lc-stars .off, .stars .off { opacity: 0.2; }
+.dossier ul { text-align: left; line-height: 1.5; padding-left: 20px; }
+.dossier .d-src { font-size: 12px; color: var(--dim); text-align: left; opacity: 0.8; }
+.dossier .d-note { font-size: 13px; color: var(--dim); text-align: left; }
+/* --- лаборатория */
+.lab { position: absolute; right: 14px; top: 190px; width: 330px; font-size: 13px; }
+.lab-head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px; }
+.lab-close { min-height: 30px; padding: 2px 9px; }
+.lab-grid { display: grid; grid-template-columns: 18px 1fr; gap: 3px 8px; font-family: ui-monospace, monospace; font-size: 12px; }
+.c-v { color: #7dffb0; font-weight: 700; } .c-b { color: #6fb8ff; font-weight: 700; } .c-f { color: #ffb36b; font-weight: 700; }
+.lab-formula { margin: 10px 0 6px; font-family: 'Cambria Math', 'Times New Roman', serif; font-size: 16px; }
+.lab-note, .lab-hint { color: var(--dim); margin: 6px 0; line-height: 1.4; }
+.lab details { margin: 6px 0; } .lab summary { cursor: pointer; color: var(--accent); }
+.multi .meter { margin-bottom: 8px; }
+.meter .fill.bad { background: linear-gradient(90deg, #ff9a6b, #ff5a7a); }
+.icon-btn { position: absolute; top: 14px; min-height: 40px; }

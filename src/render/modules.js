@@ -37,8 +37,10 @@ export function createModuleView() {
   const slotGeo = new THREE.OctahedronGeometry(0.06);
   const pickGeo = new THREE.SphereGeometry(0.3, 8, 6);
   const pickMat = new THREE.MeshBasicMaterial({ visible: false });
+  const SLOT_COLORS = [0x3fb8e0, 0x9a7cff];
   for (const s of SLOTS) {
-    const m = new THREE.Mesh(slotGeo, new THREE.MeshBasicMaterial({ color: 0x3fb8e0, transparent: true, opacity: 0.55 }));
+    const m = new THREE.Mesh(slotGeo, new THREE.MeshBasicMaterial({ color: SLOT_COLORS[s.shell] ?? 0x3fb8e0, transparent: true, opacity: s.shell ? 0.4 : 0.55 }));
+    m.userData.baseColor = SLOT_COLORS[s.shell] ?? 0x3fb8e0;
     m.position.set(...s.pos);
     const pick = new THREE.Mesh(pickGeo, pickMat);
     pick.userData.slot = s.id;
@@ -83,6 +85,7 @@ export function createModuleView() {
   }
 
   let ghost = null;
+  let slotsOn = true, usedSlots = new Set();
   return {
     group,
     pickables() {
@@ -95,8 +98,8 @@ export function createModuleView() {
     setLayout(layout, selected, slotPos) {
       for (const v of views.values()) modGroup.remove(v);
       views.clear();
-      const used = new Set(layout.map((m) => m.slot));
-      for (const s of slotMeshes) s.visible = !used.has(s.userData.slot);
+      usedSlots = new Set(layout.map((m) => m.slot));
+      for (const s of slotMeshes) s.visible = slotsOn && !usedSlots.has(s.userData.slot);
       for (const m of layout) {
         const v = buildModule(m);
         v.position.set(...slotPos(m.slot));
@@ -116,10 +119,10 @@ export function createModuleView() {
       for (const s of slotMeshes) {
         const h = s.userData.slot === slotId;
         s.scale.setScalar(h ? 2.2 : 1);
-        s.material.color.set(h ? 0xffffff : 0x3fb8e0);
+        s.material.color.set(h ? 0xffffff : s.userData.baseColor);
       }
     },
-    setSlotsVisible(v) { for (const s of slotMeshes) s.material.opacity = v ? 0.55 : 0.12; },
+    setSlotsVisible(v) { slotsOn = v; for (const s of slotMeshes) s.visible = v && !usedSlots.has(s.userData.slot); },
     update(t) {
       for (const s of slotMeshes) s.rotation.y = t * 0.8;
       for (const v of views.values()) v.userData.arrows.children.forEach((a, i) => { a.children[1].scale.setScalar(1 + 0.08 * Math.sin(t * 4 + i)); });

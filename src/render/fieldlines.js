@@ -26,7 +26,7 @@ export function createFieldLines() {
   const group = new THREE.Group();
   const mat = new THREE.LineBasicMaterial({ vertexColors: true, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false });
   let lines = null;
-  function rebuild(field, modules, R) {
+  function rebuild(field, modules, R, patches = []) {
     if (lines) { group.remove(lines); lines.geometry.dispose(); }
     const seeds = [];
     const { a, e1, e2 } = magBasis(field.axis);
@@ -40,7 +40,8 @@ export function createFieldLines() {
       }
     }
     const clipFor = new Map();
-    for (const m of modules) {
+    if (field.B0 === 0) seeds.length = 0; // нет диполя — нет его линий
+    for (const m of [...modules, ...patches.map((p) => ({ center: p.center, radius: p.radius }))]) {
       const c = m.center;
       for (const off of [[0, 0, 0], [0.45, 0, 0], [-0.45, 0, 0], [0, 0.45, 0], [0, -0.45, 0], [0, 0, 0.45], [0, 0, -0.45]]) {
         const sd = [c[0] + off[0], c[1] + off[1], c[2] + off[2]];

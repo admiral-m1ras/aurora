@@ -63,6 +63,47 @@ void main() {
   gl_FragColor = vec4(col, 1.0);
 }`;
 
+const marsFrag = /* glsl */ `
+uniform vec3 sunDir;
+uniform float time;
+varying vec3 vObj;
+varying vec3 vN;
+varying vec3 vW;
+${NOISE}
+// кратер: кольцевой вал и тёмное дно по ячеистому шуму
+float craters(vec3 p) {
+  vec3 i = floor(p), f = fract(p);
+  float d = 1.0;
+  for (int x = -1; x <= 1; x++) for (int y = -1; y <= 1; y++) for (int z = -1; z <= 1; z++) {
+    vec3 g = vec3(float(x), float(y), float(z));
+    vec3 o = vec3(hash31(i + g), hash31(i + g + 3.1), hash31(i + g + 7.7));
+    d = min(d, length(g + o - f));
+  }
+  return d;
+}
+void main() {
+  vec3 p = normalize(vObj);
+  float h = fbm(p * 2.2 + vec3(1.3));
+  float dark = smoothstep(0.48, 0.62, fbm(p * 1.6 + vec3(8.0)));
+  vec3 rust = vec3(0.62, 0.27, 0.12);
+  vec3 ochre = vec3(0.78, 0.48, 0.26);
+  vec3 basalt = vec3(0.25, 0.12, 0.07);
+  vec3 col = mix(rust, ochre, smoothstep(0.4, 0.7, h));
+  col = mix(col, basalt, dark * 0.75);
+  float c = craters(p * 7.0);
+  col *= 0.85 + 0.3 * smoothstep(0.12, 0.2, c) - 0.25 * (1.0 - smoothstep(0.0, 0.15, c));
+  float c2 = craters(p * 19.0);
+  col *= 0.92 + 0.12 * smoothstep(0.1, 0.18, c2);
+  // небольшие полярные шапки
+  float ice = smoothstep(0.9, 0.94, abs(p.y) + 0.03 * fbm(p * 10.0));
+  col = mix(col, vec3(0.9, 0.88, 0.85), ice);
+  vec3 N = normalize(vN);
+  float nd = dot(N, sunDir);
+  float day = smoothstep(-0.08, 0.2, nd);
+  vec3 lit = col * (0.02 + 1.05 * max(nd, 0.0));
+  gl_FragColor = vec4(lit * day + col * 0.012, 1.0);
+}`;
+
 const cloudFrag = /* glsl */ `
 uniform vec3 sunDir;
 uniform float time;
@@ -107,19 +148,24 @@ export function createPlanet(def) {
   const uniforms = { sunDir: { value: sunDir }, time: { value: 0 } };
 
   const geo = new THREE.SphereGeometry(def.R, 128, 96);
+  const isEarth = def.key === 'earth';
   const surface = new THREE.Mesh(geo, new THREE.ShaderMaterial({
-    uniforms, vertexShader: surfaceVert, fragmentShader: earthFrag,
+    uniforms, vertexShader: surfaceVert, fragmentShader: isEarth ? earthFrag : marsFrag,
   }));
   spin.add(surface);
 
-  const clouds = new THREE.Mesh(new THREE.SphereGeometry(def.R * 1.012, 96, 64), new THREE.ShaderMaterial({
-    uniforms, vertexShader: surfaceVert, fragmentShader: cloudFrag,
-    transparent: true, depthWrite: false,
-  }));
-  spin.add(clouds);
+  let clouds = null;
+  if (isEarth) {
+    clouds = new THREE.Mesh(new THREE.SphereGeometry(def.R * 1.012, 96, 64), new THREE.ShaderMaterial({
+      uniforms, vertexShader: surfaceVert, fragmentShader: cloudFrag,
+      transparent: true, depthWrite: false,
+    }));
+    spin.add(clouds);
+  }
 
-  const atmo = new THREE.Mesh(new THREE.SphereGeometry(def.R * 1.045, 96, 64), new THREE.ShaderMaterial({
-    uniforms: { sunDir: uniforms.sunDir, color: { value: new THREE.Color(0.3, 0.6, 1.0) }, power: { value: 3.2 } },
+  const atmoColor = isEarth ? new THREE.Color(0.3, 0.6, 1.0) : new THREE.Color(0.9, 0.55, 0.4);
+  const atmo = new THREE.Mesh(new THREE.SphereGeometry(def.R * (isEarth ? 1.045 : 1.03), 96, 64), new THREE.ShaderMaterial({
+    uniforms: { sunDir: uniforms.sunDir, color: { value: atmoColor }, power: { value: isEarth ? 3.2 : 4.5 } },
     vertexShader: surfaceVert, fragmentShader: atmoFrag,
     transparent: true, blending: THREE.AdditiveBlending, depthWrite: false,
   }));
@@ -130,8 +176,13 @@ export function createPlanet(def) {
     update(t, dt) {
       uniforms.time.value = t;
       spin.rotation.y += (dt * Math.PI * 2) / def.rotationPeriod;
-      clouds.rotation.y += dt * 0.004;
+      if (clouds) clouds.rotation.y += dt * 0.004;
     },
     setSunDir(v) { sunDir.copy(v).normalize(); },
+    /** Яркость атмосферы (0..1) — для Марса показывает, сколько воздуха осталось. */
+    setAtmosphere(k) { atmo.material.uniforms.color.value.copy(atmoColor).multiplyScalar(0.25 + 0.75 * k); },
+    dispose() {
+      group.traverse((o) => { if (o.geometry) o.geometry.dispose(); if (o.material) o.material.dispose(); });
+    },
   };
 }
