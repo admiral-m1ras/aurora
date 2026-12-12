@@ -57,6 +57,7 @@ export const PLANETS = {
     rotationPeriod: 40,
     palette: [[0.86, 0.78, 0.66], [0.70, 0.50, 0.34], [0.93, 0.89, 0.80], [0.55, 0.36, 0.24]],
     bands: 9, spot: true,
+    texture: 'jupiter', // развёртка автора игры (src/assets/textures/jupiter.webp)
     brightness: 0.5,
     atmo: [0.95, 0.75, 0.5],
     aurora: { lowColor: [0.4, 0.3, 1.0], mainColor: [0.55, 0.45, 1.0], topColor: [1.0, 0.4, 0.8] },

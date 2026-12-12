@@ -1,5 +1,6 @@
 // Спутники: корпус и солнечные панели. При попадании частицы — вспышка.
 import * as THREE from 'three';
+import { getModel } from './models.js';
 
 export function createSatellites() {
   const group = new THREE.Group();
@@ -25,7 +26,13 @@ export function createSatellites() {
           color: 0x66ccff, transparent: true, opacity: 0.05, blending: THREE.AdditiveBlending, depthWrite: false, wireframe: true,
         }));
         halo.scale.setScalar(s.r);
-        obj.add(body, p1, p2, halo);
+        // модель автора: зонд Juno или спутник связи; без неё — простые коробки
+        const model = getModel(s.name === 'Juno' ? 'probe' : 'satellite');
+        if (model) {
+          model.scale.setScalar(s.r * 2.3);
+          model.rotation.set(0.35, 0, 0.15);
+          obj.add(model, halo);
+        } else obj.add(body, p1, p2, halo);
         group.add(obj);
         items.push({ obj, halo, pos: s.pos, r: s.r, flash: 0 });
       }

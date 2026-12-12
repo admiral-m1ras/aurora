@@ -36,6 +36,7 @@ function singleFile() {
 
 export default defineConfig({
   base: './',
+  assetsInclude: ['**/*.glb'],
   plugins: [singleFile()],
   build: {
     target: 'es2020',

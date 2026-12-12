@@ -24,6 +24,7 @@ import { createPost } from './render/post.js';
 import { createGate } from './render/gate.js';
 import { createShockwave } from './render/shockwave.js';
 import { createQuality } from './render/quality.js';
+import { loadModels, addModelLighting, getModel } from './render/models.js';
 import { createHud } from './ui/hud.js';
 import { createMenus } from './ui/menu.js';
 import { createCoach } from './ui/coach.js';
@@ -82,6 +83,8 @@ function boot() {
   scene.add(gate.group);
   const shock = createShockwave();
   scene.add(shock.group);
+  addModelLighting(renderer, scene, SUN_POS);
+  let station = null; // станция «Аврора» на заставке
 
   const progress = loadProgress();
   const ui = document.getElementById('ui');
@@ -755,6 +758,7 @@ function boot() {
     sun.update(t, dt);
     moduleView.update(t);
     satellites.update(t, dt);
+    if (station) { station.visible = mode === 'title'; station.rotation.y = t * 0.12; }
     gate.update(t, dt);
     shock.update(dt);
     if (leverCd > 0) { leverCd = Math.max(0, leverCd - dt); hud.setLeverCooldown(leverCd / LEVER_COOLDOWN); }
@@ -832,10 +836,16 @@ function boot() {
   };
 
   hud.setDemo(demo);
-  if (params.has('sandbox')) startLevel(SANDBOX, { brief: false });
-  else if (LEVEL_BY_ID[+params.get('level')]) startLevel(LEVEL_BY_ID[+params.get('level')]);
-  else showTitle();
-  requestAnimationFrame(frame);
+  // модели встроены в сборку; разбор занимает доли секунды, потом — первый экран
+  loadModels().then(() => {
+    station = getModel('station');
+    if (station) { station.scale.setScalar(1.15); station.position.set(1.2, 2.3, 0.9); station.rotation.x = 0.35; scene.add(station); }
+  }).finally(() => {
+    if (params.has('sandbox')) startLevel(SANDBOX, { brief: false });
+    else if (LEVEL_BY_ID[+params.get('level')]) startLevel(LEVEL_BY_ID[+params.get('level')]);
+    else showTitle();
+    requestAnimationFrame(frame);
+  });
 }
 
 boot();

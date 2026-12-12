@@ -1,6 +1,9 @@
 // Процедурные планеты: Земля, Марс, газовые и ледяные гиганты, кольца Сатурна; атмосфера по Френелю.
 import * as THREE from 'three';
 import { NOISE } from './glsl.js';
+import jupiterUrl from '../assets/textures/jupiter.webp?inline';
+
+const TEXTURES = { jupiter: jupiterUrl };
 
 const surfaceVert = /* glsl */ `
 varying vec3 vObj;
@@ -130,6 +133,7 @@ uniform vec3 sunDir;
 uniform float time;
 uniform vec3 c0; uniform vec3 c1; uniform vec3 c2; uniform vec3 c3;
 uniform float bands; uniform float turb; uniform float spot; uniform float bright;
+uniform sampler2D map; uniform float useMap;
 varying vec3 vObj;
 varying vec3 vN;
 varying vec3 vW;
@@ -156,6 +160,15 @@ void main() {
     float sm = 1.0 - smoothstep(0.06, 0.11, e);
     float sw2 = 0.5 + 0.5 * sin(e * 90.0 - atan(dd.y, dd.x) * 2.0);
     col = mix(col, c3 * 1.25 * (0.8 + 0.2 * sw2), sm * 0.85);
+  }
+  // текстура-развёртка (если есть): долгота и широта точки сферы; шов прячем выбором производных
+  if (useMap > 0.5) {
+    vec2 uv = vec2(fract(atan(p.z, p.x) / 6.2831853 + 0.2), 0.5 + asin(clamp(p.y, -1.0, 1.0)) / 3.14159265);
+    vec2 dx = dFdx(uv), dy = dFdy(uv);
+    vec2 ub = vec2(fract(uv.x + 0.5), uv.y);
+    vec2 dx2 = dFdx(ub), dy2 = dFdy(ub);
+    if (abs(dx2.x) + abs(dy2.x) < abs(dx.x) + abs(dy.x)) { dx.x = dx2.x; dy.x = dy2.x; }
+    col = textureGrad(map, uv, dx, dy).rgb * 1.35;
   }
   vec3 N = normalize(vN);
   float nd = dot(N, sunDir);
@@ -231,9 +244,19 @@ export function createPlanet(def) {
         c0: { value: new THREE.Vector3(...pal[0]) }, c1: { value: new THREE.Vector3(...pal[1]) },
         c2: { value: new THREE.Vector3(...pal[2]) }, c3: { value: new THREE.Vector3(...pal[3]) },
         bands: { value: def.bands ?? 6 }, bright: { value: def.brightness ?? 0.5 }, turb: { value: def.style === 'ice' ? 0.35 : 1 }, spot: { value: def.spot ? 1 : 0 },
+        map: { value: null }, useMap: { value: 0 },
       },
       vertexShader: surfaceVert, fragmentShader: gasFrag,
     });
+    if (TEXTURES[def.texture]) {
+      // текстура встроена в сборку (data URL): без сетевых запросов
+      new THREE.TextureLoader().load(TEXTURES[def.texture], (tex) => {
+        tex.colorSpace = THREE.SRGBColorSpace;
+        tex.anisotropy = 4;
+        surfaceMat.uniforms.map.value = tex;
+        surfaceMat.uniforms.useMap.value = 1;
+      });
+    }
   } else {
     surfaceMat = new THREE.ShaderMaterial({ uniforms, vertexShader: surfaceVert, fragmentShader: isEarth ? earthFrag : marsFrag });
   }
@@ -279,6 +302,7 @@ export function createPlanet(def) {
     /** Яркость атмосферы (0..1) — для Марса показывает, сколько воздуха осталось. */
     setAtmosphere(k) { atmo.material.uniforms.color.value.copy(atmoColor).multiplyScalar(0.25 + 0.75 * k); },
     dispose() {
+      surfaceMat.uniforms?.map?.value?.dispose();
       group.traverse((o) => { if (o.geometry) o.geometry.dispose(); if (o.material) o.material.dispose(); });
     },
   };

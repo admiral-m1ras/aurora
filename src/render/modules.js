@@ -3,6 +3,17 @@ import * as THREE from 'three';
 import { SLOTS, MODULE_RADIUS } from '../game/slots.js';
 import { AXES } from '../physics/fields.js';
 import { keyOf } from '../game/state.js';
+import { getModel, hasModel } from './models.js';
+
+/** Варианты материалов модели: золотое свечение у E-модуля, полупрозрачный призрак. */
+const variant = (kind, ghost) => (mat) => {
+  const glow = mat.emissive && mat.emissive.getHex() !== 0;
+  if (!(ghost || (kind === 'E' && glow))) return null;
+  const m = mat.clone();
+  if (kind === 'E' && glow) { m.emissive.set(0xffc94d); m.color.set(0xffc94d); }
+  if (ghost) { m.transparent = true; m.opacity = 0.35; m.depthWrite = false; }
+  return m;
+};
 
 const shellVert = /* glsl */ `
 varying vec3 vN; varying vec3 vW;
@@ -88,6 +99,18 @@ export function createModuleView() {
     shell.userData.slot = m.slot;
     shell.userData.kind = m.kind ?? 'B';
     if (ghost) g.traverse((o) => { if (o.material && o.material.opacity !== undefined) o.material.opacity *= 0.5; });
+    // прибор-излучатель: ось катушек — вдоль поля, медленно вращается вокруг неё
+    if (hasModel('module')) {
+      const kind = m.kind ?? 'B';
+      const device = getModel('module', `${kind}${ghost ? 'g' : ''}`, variant(kind, ghost));
+      device.scale.setScalar(MODULE_RADIUS * (kind === 'E' ? 0.55 : 0.68));
+      const holder = new THREE.Group();
+      holder.quaternion.setFromUnitVectors(new THREE.Vector3(0, 0, 1), dir);
+      holder.add(device);
+      g.add(holder);
+      g.userData.device = device;
+      core.visible = false;
+    }
     return g;
   }
 
@@ -133,7 +156,10 @@ export function createModuleView() {
     setSlotsVisible(v) { slotsOn = v; for (const s of slotMeshes) s.visible = v && !usedSlots.has(s.userData.slot); },
     update(t) {
       for (const s of slotMeshes) s.rotation.y = t * 0.8;
-      for (const v of views.values()) v.userData.arrows.children.forEach((a, i) => { a.children[1].scale.setScalar(1 + 0.08 * Math.sin(t * 4 + i)); });
+      for (const v of views.values()) {
+        v.userData.arrows.children.forEach((a, i) => { a.children[1].scale.setScalar(1 + 0.08 * Math.sin(t * 4 + i)); });
+        if (v.userData.device) v.userData.device.rotation.z = t * (v.userData.kind === 'E' ? -0.5 : 0.4);
+      }
     },
   };
 }
