@@ -20,6 +20,55 @@ const TICKER = ['Солнечный ветер — 300–800 км/с', 'Элек
 const NODE_SIZE = { earth: 46, mars: 40, jupiter: 70, saturn: 62, uranus: 54, neptune: 54 };
 
 /** Короткая формулировка цели для карточек. */
+/** Текст «расшифровывается»: случайные знаки по одному сменяются настоящими. */
+const GLYPHS = 'АБВГДЕЖЗИКЛМНОПРСТУФХЦЧШЭЮЯ0123456789·/<>#';
+function scramble(el, text, dur = 700) {
+  clearInterval(el._scr);
+  const t0 = performance.now();
+  el._scr = setInterval(() => {
+    const k = Math.min(1, (performance.now() - t0) / dur);
+    const n = Math.floor(text.length * k);
+    el.textContent = text.slice(0, n) + [...text.slice(n)].map((c) => (c === ' ' ? ' ' : GLYPHS[Math.floor(Math.random() * GLYPHS.length)])).join('');
+    if (k >= 1) { clearInterval(el._scr); el.textContent = text; }
+  }, 40);
+}
+/** Числа считаются от нуля до data-to. */
+function countUp(els, dur = 900) {
+  const t0 = performance.now();
+  const step = () => {
+    const k = Math.min(1, (performance.now() - t0) / dur);
+    const e = 1 - (1 - k) ** 3;
+    els.forEach((el) => { el.textContent = Math.round(+el.dataset.to * e); });
+    if (k < 1) requestAnimationFrame(step);
+  };
+  requestAnimationFrame(step);
+}
+/** Схема «Новое»: траектории рисуются, затем по ним бегут частицы. */
+function animateDiagram(svgEl) {
+  if (!svgEl) return;
+  let k = 0;
+  svgEl.querySelectorAll('path[marker-end]').forEach((p) => {
+    const d = p.getAttribute('d');
+    if (!d || p.getAttribute('stroke-dasharray')) return;
+    p.setAttribute('pathLength', '1');
+    p.classList.add('draw');
+    p.style.setProperty('--d', `${0.5 + k * 0.25}s`);
+    const c = document.createElementNS('http://www.w3.org/2000/svg', 'circle');
+    c.setAttribute('r', '2.6');
+    c.setAttribute('fill', p.getAttribute('stroke'));
+    c.setAttribute('class', 'dg-run');
+    c.style.setProperty('--d', `${1.4 + k * 0.25}s`);
+    const m = document.createElementNS('http://www.w3.org/2000/svg', 'animateMotion');
+    m.setAttribute('dur', `${2.2 + (k % 3) * 0.3}s`);
+    m.setAttribute('repeatCount', 'indefinite');
+    m.setAttribute('begin', `${1.4 + k * 0.25}s`);
+    m.setAttribute('path', d);
+    c.appendChild(m);
+    p.parentNode.appendChild(c);
+    k++;
+  });
+}
+
 export function goalLine(lv) {
   const g = lv.goal;
   if (g.parts) return `Волна 1 — северный овал от ${pct(g.target)}, буря — мимо планеты`;
@@ -57,15 +106,33 @@ export function createMenus(root, actions) {
     <div class="sl-info"></div>
     <nav class="sl-dots"><i class="sl-fill"></i></nav></div>`);
 
-  const brief = h(`<div class="overlay screen brief-screen hidden"><div class="brief">
-    <div class="eyebrow b-eyebrow"></div>
+  const brief = h(`<div class="overlay screen brief-screen hidden">
+    <div class="b-scan" aria-hidden="true"></div>
+    <div class="b-reticle" aria-hidden="true"><i class="rt-ring r1"></i><i class="rt-ring r2"></i><i class="rt-ring r3"></i><i class="rt-sweep"></i><i class="rt-ticks"></i>
+      <span class="rt-label"><b class="rt-name"></b><em class="rt-coord"></em></span></div>
+    <div class="brief">
+    <div class="b-top"><div class="eyebrow b-eyebrow"></div><span class="b-live"><i></i><i></i><i></i><i></i>приём · ЦУП</span></div>
     <div class="b-planet"></div>
     <h2 class="b-title"></h2>
     <p class="b-story"></p>
-    <section class="b-task"><div class="eyebrow">Задача</div><p class="b-goal"></p><ul class="b-stars"></ul></section>
+    <section class="b-task"><div class="eyebrow">Задача</div><p class="b-goal"></p>
+      <div class="b-tele"></div><ul class="b-stars"></ul></section>
     <section class="b-new"><div class="eyebrow">Новое</div><div class="b-new-grid"><div><h3></h3><p></p></div><div class="b-dg"></div></div></section>
     <div class="row b-buttons"><button class="primary big magnet" data-m="go">Начать миссию <kbd>Enter</kbd></button><button data-m="dossier">Досье планеты</button><button data-m="levels">Карта</button></div>
   </div></div>`);
+
+  // подпись прицела: реальный наклон оси магнитного поля к оси вращения (в игре оси наклонены так же)
+  const FIELD_TILT = { earth: 'ось поля ≈ 11°', mars: 'глобального поля нет', jupiter: 'ось поля ≈ 10°', saturn: 'ось поля < 1°', uranus: 'ось поля 59°', neptune: 'ось поля 47°' };
+
+  /** Высота содержимого брифинга по раскладке (без transform-анимаций) против видимой высоты. */
+  function fitBrief() {
+    const box = brief.querySelector('.brief');
+    brief.classList.remove('tight', 'tighter');
+    const over = () => { const last = box.lastElementChild; return last.offsetTop + last.offsetHeight > box.clientHeight + 1; };
+    if (over()) brief.classList.add('tight');
+    if (over()) brief.classList.add('tighter');
+  }
+  window.addEventListener('resize', () => { if (!brief.classList.contains('hidden')) fitBrief(); });
 
   const pause = h(`<div class="overlay screen pause-screen hidden"><div class="panel card pause-card">
     <div class="eyebrow p-eyebrow">Пауза</div><h2 class="p-title">Пауза</h2>
@@ -245,25 +312,51 @@ export function createMenus(root, actions) {
       map.querySelectorAll('.slide').forEach((el) => { const key = mapData.list.find((x) => x.id === +el.dataset.id)?.planet; const box = el.querySelector('.sl-planet'); if (key && box) box.innerHTML = planetImg(key); });
     },
 
+    /** Если брифинг не влезает по высоте — уплотняем раскладку, чтобы кнопка старта была видна без прокрутки. */
+    fitBrief: () => fitBrief(),
     showBriefing(lv, total) {
       const b = BRIEFINGS[lv.id];
       const pl = PLANETS[lv.planet];
-      brief.querySelector('.b-eyebrow').textContent = `Брифинг · миссия ${pad(lv.id)} / ${pad(total)}`;
-      brief.querySelector('.b-planet').innerHTML = `${sphere(lv.planet)}<span>${pl.name}</span>`;
-      brief.querySelector('.b-title').textContent = lv.name;
-      brief.querySelector('.b-story').textContent = b?.story ?? lv.text;
-      brief.querySelector('.b-goal').textContent = goalLine(lv) + `. Модулей до ${lv.budget.modules}, бюджет силы ${lv.budget.strength}.`;
-      brief.querySelector('.b-stars').innerHTML = starRules(lv).map((r) => `<li>★ ${r}</li>`).join('') + '<li class="sci">◆ без прогноза — отметка учёного (X)</li>';
+      scramble(brief.querySelector('.b-eyebrow'), `Брифинг · миссия ${pad(lv.id)} / ${pad(total)}`);
+      brief.querySelector('.b-planet').innerHTML = `${planetImg(lv.planet, 'b-pimg')}<span>${pl.name}</span>`;
+      // заголовок — по буквам, рассказ — по словам: появляются волной
+      let ci = 0;
+      brief.querySelector('.b-title').innerHTML = lv.name.split(' ').map((w) => `<span class="w">${[...w].map((c) => `<span class="ch" style="--i:${ci++}">${c}</span>`).join('')}</span>`).join(' ');
+      brief.querySelector('.b-story').innerHTML = (b?.story ?? lv.text).split(' ').map((w, i) => `<span class="wd" style="--i:${i}">${w}</span>`).join(' ');
+      brief.querySelector('.b-goal').textContent = goalLine(lv) + '.';
+      const g = lv.goal;
+      const goalPct = Math.round(g.target * 100);
+      const parts = lv.wave.groups.reduce((n, x) => n + x.count, 0);
+      const tele = [
+        [g.type === 'shield' ? 'допуск потерь' : g.type === 'selector' ? 'нужных в детектор' : 'цель', goalPct, '%', g.type === 'shield' ? 1 - g.target : g.target],
+        ['модулей', lv.budget.modules, '', lv.budget.modules / 3],
+        ['бюджет силы', lv.budget.strength, '', lv.budget.strength / 12],
+        ['частиц в волне', parts, '', Math.min(1, parts / 300)],
+      ];
+      brief.querySelector('.b-tele').innerHTML = tele.map(([k, v, u, f], i) =>
+        `<div class="tl-c" style="--i:${i}"><b data-to="${v}">0</b><small>${u}</small><span>${k}</span><i style="--f:${Math.max(0.06, Math.min(1, f))}"></i></div>`).join('');
+      setTimeout(() => countUp(brief.querySelectorAll('.b-tele b')), 650);
+      brief.querySelector('.b-stars').innerHTML = starRules(lv).map((r, i) => `<li style="--i:${i}">★ ${r}</li>`).join('') + '<li class="sci" style="--i:3">◆ без прогноза — отметка учёного (X)</li>';
+      brief.querySelector('.rt-name').textContent = `цель · ${pl.name}`;
+      brief.querySelector('.rt-coord').textContent = FIELD_TILT[lv.planet] ?? '';
       const nw = brief.querySelector('.b-new');
       nw.classList.toggle('hidden', !b?.fresh);
       if (b?.fresh) {
         nw.querySelector('h3').textContent = b.fresh.title;
         nw.querySelector('p').textContent = b.fresh.text;
         nw.querySelector('.b-dg').innerHTML = DIAGRAMS[b.fresh.diagram] ?? '';
+        animateDiagram(nw.querySelector('.b-dg svg'));
       }
       brief.classList.toggle('storm', !!lv.goal.parts);
       brief.dataset.no = pad(lv.id);
       only(brief);
+      fitBrief();
+    },
+    /** Прицел брифинга следует за планетой на экране (координаты в пикселях интерфейса). */
+    setBriefTarget(x, y, r) {
+      brief.style.setProperty('--px', `${x}px`);
+      brief.style.setProperty('--py', `${y}px`);
+      brief.style.setProperty('--pr', `${Math.max(40, r)}px`);
     },
     showPause(lv) {
       pause.querySelector('.p-eyebrow').textContent = lv.storm ? 'Пауза · солнечный шторм' : lv.sandbox ? 'Пауза · песочница' : `Пауза · миссия ${pad(lv.id)}`;
