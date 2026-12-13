@@ -27,7 +27,7 @@ export function createSatellites() {
         }));
         halo.scale.setScalar(s.r);
         // модель автора: зонд Juno или спутник связи; без неё — простые коробки
-        const model = getModel(s.name === 'Juno' ? 'probe' : 'satellite');
+        const model = getModel(s.name === 'Juno' ? 'probe' : items.length % 2 ? 'weather' : 'satellite');
         if (model) {
           model.scale.setScalar(s.r * 2.3);
           model.rotation.set(0.35, 0, 0.15);

@@ -1,4 +1,4 @@
-// 3D-модели автора игры (Blender, скрипты от ChatGPT): модуль поля, спутник, зонд, станция.
+// 3D-модели автора игры (Blender, скрипты от ChatGPT): модуль поля, спутники, зонд, станция, детектор.
 // Файлы .glb встроены в сборку как base64 (?inline): никаких сетевых запросов, работает и по file://.
 // Если модель не разобралась, игра рисует прежние простые фигуры.
 import * as THREE from 'three';
@@ -8,8 +8,10 @@ import moduleUrl from '../assets/models/module.glb?inline';
 import satelliteUrl from '../assets/models/satellite.glb?inline';
 import probeUrl from '../assets/models/probe.glb?inline';
 import stationUrl from '../assets/models/station.glb?inline';
+import detectorUrl from '../assets/models/detector.glb?inline';
+import weatherUrl from '../assets/models/weather.glb?inline';
 
-const SOURCES = { module: moduleUrl, satellite: satelliteUrl, probe: probeUrl, station: stationUrl };
+const SOURCES = { module: moduleUrl, satellite: satelliteUrl, probe: probeUrl, station: stationUrl, detector: detectorUrl, weather: weatherUrl };
 const templates = {};
 
 function toBuffer(dataUrl) {

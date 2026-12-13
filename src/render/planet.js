@@ -2,8 +2,11 @@
 import * as THREE from 'three';
 import { NOISE } from './glsl.js';
 import jupiterUrl from '../assets/textures/jupiter.webp?inline';
+import saturnUrl from '../assets/textures/saturn.webp?inline';
+import uranusUrl from '../assets/textures/uranus.webp?inline';
+import neptuneUrl from '../assets/textures/neptune.webp?inline';
 
-const TEXTURES = { jupiter: jupiterUrl };
+const TEXTURES = { jupiter: jupiterUrl, saturn: saturnUrl, uranus: uranusUrl, neptune: neptuneUrl };
 
 const surfaceVert = /* glsl */ `
 varying vec3 vObj;
@@ -133,7 +136,7 @@ uniform vec3 sunDir;
 uniform float time;
 uniform vec3 c0; uniform vec3 c1; uniform vec3 c2; uniform vec3 c3;
 uniform float bands; uniform float turb; uniform float spot; uniform float bright;
-uniform sampler2D map; uniform float useMap;
+uniform sampler2D map; uniform float useMap; uniform float texGain; uniform vec3 texTint;
 varying vec3 vObj;
 varying vec3 vN;
 varying vec3 vW;
@@ -168,7 +171,7 @@ void main() {
     vec2 ub = vec2(fract(uv.x + 0.5), uv.y);
     vec2 dx2 = dFdx(ub), dy2 = dFdy(ub);
     if (abs(dx2.x) + abs(dy2.x) < abs(dx.x) + abs(dy.x)) { dx.x = dx2.x; dy.x = dy2.x; }
-    col = textureGrad(map, uv, dx, dy).rgb * 1.35;
+    col = textureGrad(map, uv, dx, dy).rgb * texGain * texTint;
   }
   vec3 N = normalize(vN);
   float nd = dot(N, sunDir);
@@ -244,7 +247,7 @@ export function createPlanet(def) {
         c0: { value: new THREE.Vector3(...pal[0]) }, c1: { value: new THREE.Vector3(...pal[1]) },
         c2: { value: new THREE.Vector3(...pal[2]) }, c3: { value: new THREE.Vector3(...pal[3]) },
         bands: { value: def.bands ?? 6 }, bright: { value: def.brightness ?? 0.5 }, turb: { value: def.style === 'ice' ? 0.35 : 1 }, spot: { value: def.spot ? 1 : 0 },
-        map: { value: null }, useMap: { value: 0 },
+        map: { value: null }, useMap: { value: 0 }, texGain: { value: def.texGain ?? 1.35 }, texTint: { value: new THREE.Vector3(...(def.texTint ?? [1, 1, 1])) },
       },
       vertexShader: surfaceVert, fragmentShader: gasFrag,
     });

@@ -75,6 +75,7 @@ export const PLANETS = {
     palette: [[0.90, 0.82, 0.62], [0.80, 0.68, 0.46], [0.95, 0.90, 0.74], [0.72, 0.60, 0.42]],
     bands: 7,
     rings: { inner: 1.24, outer: 2.27 },
+    texture: 'saturn', // развёртка автора игры (src/assets/textures/saturn.webp)
     brightness: 0.45,
     auroraGain: 2.0,
     atmo: [0.95, 0.85, 0.6],
@@ -93,6 +94,8 @@ export const PLANETS = {
     rotationPeriod: 60,
     palette: [[0.62, 0.86, 0.88], [0.55, 0.80, 0.84], [0.70, 0.90, 0.90], [0.50, 0.76, 0.82]],
     bands: 4,
+    texture: 'uranus', // развёртка автора игры (src/assets/textures/uranus.webp)
+    texGain: 1.0, texTint: [0.62, 0.95, 1.0], // текстура очень светлая: без подкраски Уран выходит серым
     brightness: 0.55,
     auroraGain: 1.1,
     atmo: [0.6, 0.95, 1.0],
@@ -111,6 +114,7 @@ export const PLANETS = {
     rotationPeriod: 55,
     palette: [[0.22, 0.38, 0.85], [0.16, 0.30, 0.75], [0.35, 0.52, 0.95], [0.12, 0.24, 0.62]],
     bands: 5, spot: true,
+    texture: 'neptune', // развёртка автора игры (src/assets/textures/neptune.webp)
     brightness: 0.6,
     auroraGain: 1.4,
     atmo: [0.4, 0.6, 1.0],

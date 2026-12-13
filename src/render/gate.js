@@ -1,5 +1,6 @@
 // Детектор уровня «Селектор»: кольцо поперёк пучка. Вспыхивает зелёным на нужную частицу и красным на лишнюю.
 import * as THREE from 'three';
+import { getModel } from './models.js';
 
 export function createGate() {
   const group = new THREE.Group();
@@ -11,6 +12,18 @@ export function createGate() {
   disc.rotation.y = Math.PI / 2;
   group.add(ring, disc);
   group.visible = false;
+  let device = null; // модель-рамка: создаётся при первом показе, когда модели уже разобраны
+  function ensureDevice() {
+    if (device) return;
+    // рама светлая и стоит лицом к Солнцу: приглушаем цвет и свечение, чтобы не пересвечивала
+    device = getModel('detector', 'dim', (m) => { const c = m.clone(); c.color.multiplyScalar(0.5); c.emissiveIntensity *= 0.35; return c; });
+    if (!device) return;
+    // отверстие модели — 0,65 её размера; кольцо попаданий (радиус 1) ложится в отверстие
+    device.scale.setScalar(1 / 0.325);
+    group.add(device);
+    ring.scale.setScalar(0.96);
+    ringMat.opacity = 0.55;
+  }
   let flash = 0, flashColor = new THREE.Color();
   const base = new THREE.Color(0x66ffaa);
   return {
@@ -18,6 +31,7 @@ export function createGate() {
     set(gate) {
       group.visible = !!gate;
       if (!gate) return;
+      ensureDevice();
       group.position.set(...gate.pos);
       group.scale.setScalar(gate.r);
     },
