@@ -27,20 +27,22 @@ export function createParticleView(capacity, trailSlots = 160, trailLen = 28) {
     sizes: { value: SPECIES_SIZE },
     highlight: { value: -1 },
     stormColor: { value: new THREE.Vector3(1.0, 0.18, 0.32) },
+    bright: { value: 1 }, maxSize: { value: 48 }, nearFade: { value: 0 }, // полёт с частицей: тусклее, мельче, вблизи камеры — прозрачнее
   };
   const mat = new THREE.ShaderMaterial({
     uniforms,
     vertexShader: /* glsl */ `
       attribute float aType;
-      uniform float scale; uniform vec3 colors[3]; uniform float sizes[3]; uniform vec3 stormColor;
+      uniform float scale; uniform vec3 colors[3]; uniform float sizes[3]; uniform vec3 stormColor; uniform float bright, maxSize, nearFade;
       varying vec3 vC; varying float vT;
       void main() {
         float storm = step(2.5, aType);        // частицы бури: тип + 3
         float sp = aType - 3.0 * storm;
         int t = int(sp + 0.5);
-        vT = sp; vC = mix(colors[t], stormColor, storm);
+        vT = sp;
         vec4 mv = modelViewMatrix * vec4(position, 1.0);
-        gl_PointSize = clamp(sizes[t] * (1.0 + 0.35 * storm) * scale / -mv.z, 2.0, 48.0);
+        vC = mix(colors[t], stormColor, storm) * bright * mix(1.0, smoothstep(0.2, 1.1, -mv.z), nearFade);
+        gl_PointSize = clamp(sizes[t] * (1.0 + 0.35 * storm) * scale / -mv.z, 2.0, maxSize);
         gl_Position = projectionMatrix * mv;
       }`,
     fragmentShader: /* glsl */ `
@@ -174,6 +176,8 @@ export function createParticleView(capacity, trailSlots = 160, trailLen = 28) {
   return {
     group, track, untrack, update, clear,
     setScale(h) { uniforms.scale.value = h; },
+    /** k = 0…1: насколько приглушить точки (полёт с частицей — камера среди потока). */
+    setFollowDim(k) { uniforms.bright.value = 1 - 0.45 * k; uniforms.maxSize.value = 48 - 32 * k; uniforms.nearFade.value = k; },
     setTrailLimit(n) { trailLimit = Math.max(0, Math.min(trailSlots, n)); },
     get colorSign() { return colorSign; },
     /** Знак силы: при −1 цвета точек и трасс меняются. */

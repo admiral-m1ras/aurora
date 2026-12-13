@@ -379,6 +379,8 @@ export function createHud(root, actions) {
         cell.insertAdjacentHTML('beforeend', `<i class="d ${cls}">${d}</i>`);
       });
       card.querySelector('.r-cmp').classList.toggle('hidden', !prev);
+      // поражение: сначала причина по реальному счёту волны (советчик), потом общая подсказка
+      if (!res.win && res.why) text = g.type === 'aurora' && !g.parts && !g.each ? `${res.why} Наведи мышь на слоты — пунктир покажет новый путь.` : `${res.why} ${text}`;
       card.querySelector('.r-text').textContent = text;
       card.querySelector('.r-text').classList.toggle('hidden', !text);
       const db = card.querySelector('.r-debrief');
