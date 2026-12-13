@@ -19,7 +19,7 @@ export const STORM_LEVEL = {
 export const STORM = {
   energyMax: 100,
   regen: 9, // энергии в секунду
-  cost: { place: 25, turn: 8, strength: 6 },
+  cost: { place: 25, turn: 8, strength: 6, move: 10 },
   gap: 4, // секунд между волнами
   firstGap: 5,
 };

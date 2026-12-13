@@ -1,6 +1,7 @@
 // Слоты оболочки и модули поля: светящиеся точки, прозрачная сфера области и стрелки направления.
 import * as THREE from 'three';
 import { SLOTS, MODULE_RADIUS } from '../game/slots.js';
+import { TUNING } from '../game/config.js';
 import { AXES } from '../physics/fields.js';
 import { keyOf } from '../game/state.js';
 import { getModel, hasModel } from './models.js';
@@ -117,6 +118,14 @@ export function createModuleView() {
 
   let ghost = null;
   let slotsOn = true, usedSlots = new Set();
+  // сетка оболочки: видна, пока модуль тащат, — показывает, по какой сфере он ездит
+  const guides = TUNING.shells.map((r, k) => {
+    const g = new THREE.LineSegments(new THREE.WireframeGeometry(new THREE.SphereGeometry(r, 24, 12)),
+      new THREE.LineBasicMaterial({ color: k ? 0x9a7cff : 0x3fb8e0, transparent: true, opacity: 0.1, depthWrite: false }));
+    g.visible = false;
+    group.add(g);
+    return g;
+  });
   return {
     group,
     pickables() {
@@ -156,6 +165,8 @@ export function createModuleView() {
     },
     /** Во время волны слоты почти прозрачные, чтобы не спорить с частицами. */
     setSlotsDim(dim) { for (const s of slotMeshes) s.material.opacity = s.userData.baseOpacity * (dim ? 0.15 : 1); },
+    /** Сетка оболочки shell (null — спрятать все). */
+    showGuide(shell) { guides.forEach((g, k) => { g.visible = k === shell; }); },
     setSlotsVisible(v) { slotsOn = v; for (const s of slotMeshes) s.visible = v && !usedSlots.has(s.userData.slot); },
     update(t) {
       for (const s of slotMeshes) s.rotation.y = t * 0.8;
