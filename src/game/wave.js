@@ -39,8 +39,10 @@ export function makeSchedule(wave, seed = 1) {
   const list = [];
   const src = wave.source;
   // направление пучка: по умолчанию от Солнца (+X); диск пучка перпендикулярен ему
-  const { d: [dx, dy, dz], u: [ux, uy, uz], w: [wx, wy, wz], along } = beamBasis(src);
+  const base = beamBasis(src);
   wave.groups.forEach((g, gi) => {
+    // у группы может быть своё направление (наискосок — в «Солнечном шторме»)
+    const { d: [dx, dy, dz], u: [ux, uy, uz], w: [wx, wy, wz], along } = g.dir ? beamBasis({ dir: g.dir }) : base;
     const sp = SPECIES_ID[g.species];
     const t0 = g.delay ?? 0;
     const dur = g.duration ?? wave.duration;

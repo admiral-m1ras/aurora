@@ -42,18 +42,20 @@ export function createMenus(root, actions) {
       <nav class="menu-list">
         ${mi('continue', '01', 'Начать миссию', '', 'primary')}
         ${mi('levels', '02', 'Карта миссий', '10 миссий · от Земли до Нептуна')}
-        ${mi('sandbox', '03', 'Песочница', 'без цели, все частицы и модули')}
-        ${mi('help', '04', 'Как играть', 'правила, частицы, клавиши')}
-        ${mi('settings', '05', 'Настройки', 'звук, графика, прогресс')}
-        ${mi('credits', '06', 'Авторы', 'и лицензии')}
+        ${mi('storm', '03', 'Солнечный шторм', 'волна за волной · защити атмосферу Земли')}
+        ${mi('sandbox', '04', 'Песочница', 'без цели, все частицы и модули')}
+        ${mi('help', '05', 'Как играть', 'правила, частицы, клавиши')}
+        ${mi('settings', '06', 'Настройки', 'звук, графика, прогресс')}
+        ${mi('credits', '07', 'Авторы', 'и лицензии')}
       </nav></div>
     <footer class="title-foot"><span><kbd>Enter</kbd> начать</span><span><kbd>D</kbd> режим показа</span><span><kbd>H</kbd> помощь</span>
       <div class="ticker" aria-hidden="true"><div class="tk-track">${[0, 1].map(() => `<span>${TICKER.map((t) => `<em>${t}</em>`).join('<i>✦</i>')}<i>✦</i></span>`).join('')}</div></div><span class="tf-live"><i></i>вживую: первая миссия на фоне</span></footer></div>`);
 
   const map = h(`<div class="overlay screen map-screen hidden">
     <header class="screen-head"><button class="back" data-m="title">← Меню</button><div><div class="eyebrow">Карта миссий</div><h2>Путь через Солнечную систему</h2></div><span class="map-prog"></span></header>
-    <div class="route"><svg class="route-line" viewBox="0 0 100 100" preserveAspectRatio="none"><polyline class="rl-all"/><polyline class="rl-done"/></svg><div class="nodes"></div></div>
-    <div class="map-detail panel"></div></div>`);
+    <div class="slider"><button class="sl-arrow prev" data-m="slPrev" aria-label="Предыдущая миссия">←</button><div class="sl-track"></div><button class="sl-arrow next" data-m="slNext" aria-label="Следующая миссия">→</button></div>
+    <div class="sl-info"></div>
+    <nav class="sl-dots"><i class="sl-fill"></i></nav></div>`);
 
   const brief = h(`<div class="overlay screen brief-screen hidden"><div class="brief">
     <div class="eyebrow b-eyebrow"></div>
@@ -104,13 +106,15 @@ export function createMenus(root, actions) {
   const all = [title, map, brief, pause, dossier, help, settings, credits];
   for (const el of all) root.appendChild(el);
 
-  let selectedId = 1, mapData = null, resetArmed = false;
+  let selectedId = 1, mapData = null, resetArmed = false, thumbs = null;
   root.addEventListener('click', (e) => {
     const b = e.target.closest('[data-m]');
     if (!b) return;
     actions.click?.();
     const m = b.dataset.m;
-    if (m === 'node') selectNode(+b.dataset.id);
+    if (m === 'node') { if (+b.dataset.id === selectedId && b.classList.contains('slide') && mapData.unlocked(selectedId)) actions.brief(selectedId); else selectNode(+b.dataset.id); }
+    else if (m === 'slPrev') stepMap(-1);
+    else if (m === 'slNext') stepMap(1);
     else if (m === 'brief') actions.brief(+b.dataset.id);
     else if (m === 'quality') actions.quality(b.dataset.q === 'auto' ? null : +b.dataset.q);
     else if (m === 'reset') {
@@ -119,6 +123,31 @@ export function createMenus(root, actions) {
     } else actions[m]?.();
     b.blur();
   });
+
+  // слайдер карты: клавиши, колесо, перетаскивание
+  window.addEventListener('keydown', (e) => {
+    if (current !== map || !mapData) return;
+    if (e.code === 'ArrowLeft' || e.code === 'ArrowRight') { e.preventDefault(); stepMap(e.code === 'ArrowLeft' ? -1 : 1); }
+    else if (e.code === 'Home' || e.code === 'End') { e.preventDefault(); selectNode((e.code === 'Home' ? mapData.list[0] : mapData.list[mapData.list.length - 1]).id); }
+    else if ((e.code === 'Enter' || e.code === 'NumpadEnter') && mapData.unlocked(selectedId)) { e.preventDefault(); e.stopImmediatePropagation(); actions.brief(selectedId); }
+  }, true);
+  let wheelAcc = 0, wheelAt = 0;
+  map.addEventListener('wheel', (e) => {
+    e.preventDefault();
+    const now = performance.now();
+    if (now - wheelAt > 260) wheelAcc = 0;
+    wheelAcc += Math.abs(e.deltaX) > Math.abs(e.deltaY) ? e.deltaX : e.deltaY;
+    if (Math.abs(wheelAcc) > 40 && now - wheelAt > 260) { stepMap(Math.sign(wheelAcc)); wheelAcc = 0; wheelAt = now; }
+  }, { passive: false });
+  let dragX = null;
+  const slider = map.querySelector('.slider');
+  slider.addEventListener('pointerdown', (e) => { dragX = e.clientX; });
+  window.addEventListener('pointerup', (e) => {
+    if (dragX == null) return;
+    const dx = e.clientX - dragX; dragX = null;
+    if (Math.abs(dx) > 60) { stepMap(dx < 0 ? 1 : -1); slider.dataset.dragged = '1'; setTimeout(() => delete slider.dataset.dragged, 0); }
+  });
+  slider.addEventListener('click', (e) => { if (slider.dataset.dragged) { e.stopPropagation(); e.preventDefault(); } }, true);
 
   function setMuteLabels(muted) {
     root.querySelectorAll('.mute-btn').forEach((b) => (b.innerHTML = muted ? '<i class="snd off"></i>Звук выкл · M' : '<i class="snd"></i>Звук вкл · M'));
@@ -133,22 +162,48 @@ export function createMenus(root, actions) {
     if (el) { el.classList.remove('enter'); void el.offsetWidth; el.classList.add('enter'); (el.querySelector('button.primary') ?? el.querySelector('button'))?.focus({ preventScroll: true }); }
   }
 
+  /** Картинка планеты: снимок из игры, пока его нет — CSS-сфера. */
+  const planetImg = (key, cls = '') => (thumbs?.[key] ? `<img class="pimg ${cls}" src="${thumbs[key]}" alt="" draggable="false">` : sphere(key, 'lg'));
+  // относительный размер планет в слайдере
+  const SLIDE_SCALE = { earth: 0.86, mars: 0.7, jupiter: 1.05, saturn: 1.12, uranus: 0.9, neptune: 0.9 };
+
+  /** Слайдер миссий: выбранная — в центре, соседи — по бокам, дальше — прозрачные. */
+  function layoutSlides() {
+    const d = mapData;
+    const idx = d.list.findIndex((x) => x.id === selectedId);
+    map.querySelectorAll('.slide').forEach((el, i) => {
+      const k = i - idx, a = Math.abs(k);
+      el.style.setProperty('--k', k);
+      el.style.setProperty('--a', Math.min(a, 4));
+      el.classList.toggle('sel', k === 0);
+      el.classList.toggle('far', a > 2);
+      el.tabIndex = k === 0 ? 0 : -1;
+    });
+    map.querySelectorAll('.dot').forEach((el) => el.classList.toggle('sel', +el.dataset.id === selectedId));
+  }
+  function stepMap(dir) {
+    const list = mapData.list;
+    const idx = list.findIndex((x) => x.id === selectedId);
+    const next = list[Math.max(0, Math.min(list.length - 1, idx + dir))];
+    if (next && next.id !== selectedId) { actions.click?.(); selectNode(next.id); }
+  }
   function selectNode(id) {
     const d = mapData;
     const lv = d.list.find((x) => x.id === id);
     if (!lv) return;
     selectedId = id;
-    map.querySelectorAll('.node').forEach((n) => n.classList.toggle('sel', +n.dataset.id === id));
+    layoutSlides();
     const open = d.unlocked(id), n = d.stars[id] ?? 0, pl = PLANETS[lv.planet];
-    const det = map.querySelector('.map-detail');
-    det.dataset.no = pad(id);
-    det.classList.remove('swap'); void det.offsetWidth; det.classList.add('swap');
-    det.innerHTML = `<div class="md-left">${sphere(lv.planet, 'lg')}</div>
-      <div class="md-body"><div class="eyebrow">Миссия ${pad(id)} · ${pl.name}</div><h3>${lv.name}</h3>
-      <p>${open ? goalLine(lv) : 'Пройди предыдущую миссию, чтобы открыть эту.'}</p>
-      <div class="md-stars">${starRules(lv).map((r, i) => `<span class="${i < n ? 'on' : ''}">★ ${r}</span>`).join('')}${lv.sandbox ? '' : `<span class="sci ${d.sci?.[id] ? 'on' : ''}">◆ без прогноза — отметка учёного (X)</span>`}</div></div>
-      <div class="md-go">${open ? `<button class="primary big magnet" data-m="brief" data-id="${id}">Брифинг <span class="mi-arrow">→</span></button>` : '<span class="lock-note">Закрыто</span>'}</div>`;
+    const info = map.querySelector('.sl-info');
+    info.classList.remove('swap'); void info.offsetWidth; info.classList.add('swap');
+    const prevLocked = d.list[d.list.indexOf(lv) - 1];
+    info.innerHTML = `<div class="eyebrow">Миссия ${pad(id)} / ${pad(d.list.length)} · ${pl.name}</div>
+      <h3>${lv.name}</h3>
+      <p>${open ? goalLine(lv) : `Закрыто: сначала пройди миссию ${pad(prevLocked?.id ?? 1)}.`}</p>
+      <div class="md-stars">${starRules(lv).map((r, i) => `<span class="${i < n ? 'on' : ''}">★ ${r}</span>`).join('')}<span class="sci ${d.sci?.[id] ? 'on' : ''}">◆ без прогноза — отметка учёного (X)</span></div>
+      <div class="sl-go">${open ? `<button class="primary big magnet" data-m="brief" data-id="${id}">Брифинг <kbd>Enter</kbd></button>` : '<span class="lock-note">Закрыто</span>'}</div>`;
   }
+
 
   return {
     setMuteLabels,
@@ -163,24 +218,33 @@ export function createMenus(root, actions) {
     },
     showMap(data) {
       mapData = data;
-      const nodes = map.querySelector('.nodes');
-      nodes.innerHTML = '';
-      const pts = data.list.map((lv, i) => [6 + i * (88 / (data.list.length - 1)), i % 2 ? 62 : 36]);
-      map.querySelector('.rl-all').setAttribute('points', pts.map((p) => p.join(',')).join(' '));
-      const reach = data.list.reduce((m, lv, i) => (data.unlocked(lv.id) ? i : m), 0);
-      map.querySelector('.rl-done').setAttribute('points', pts.slice(0, reach + 1).map((p) => p.join(',')).join(' '));
+      const track = map.querySelector('.sl-track');
+      track.innerHTML = '';
+      const dots = map.querySelector('.sl-dots');
+      dots.querySelectorAll('.dot').forEach((x) => x.remove());
       data.list.forEach((lv, i) => {
         const n = data.stars[lv.id] ?? 0, open = data.unlocked(lv.id);
-        nodes.appendChild(h(`<button class="node ${open ? '' : 'locked'} ${n ? 'done' : ''}" data-m="node" data-id="${lv.id}" style="left:${pts[i][0]}%;top:${pts[i][1]}%;--d:${i * 50}ms;--s:${NODE_SIZE[lv.planet] ?? 46}px">
-          <span class="orb">${sphere(lv.planet)}</span><span class="n-no">${pad(lv.id)}</span><span class="n-name">${lv.name}</span>
-          <span class="n-stars">${[1, 2, 3].map((k) => `<i class="${k <= n ? 'on' : ''}">★</i>`).join('')}${data.sci?.[lv.id] ? '<i class="on sci">◆</i>' : ''}</span></button>`));
+        const marks = `${[1, 2, 3].map((k) => `<i class="${k <= n ? 'on' : ''}">★</i>`).join('')}${data.sci?.[lv.id] ? '<i class="on sci">◆</i>' : ''}`;
+        track.appendChild(h(`<button class="slide ${open ? '' : 'locked'} ${n ? 'done' : ''}" data-m="node" data-id="${lv.id}" style="--ps:${SLIDE_SCALE[lv.planet] ?? 0.9};--i:${i}">
+          <span class="sl-no">${pad(lv.id)}</span><span class="sl-planet ${lv.planet}">${planetImg(lv.planet)}</span>
+          <span class="sl-name">${lv.name}</span><span class="n-stars">${marks}</span></button>`));
+        dots.appendChild(h(`<button class="dot ${open ? '' : 'locked'} ${n ? 'done' : ''}" data-m="node" data-id="${lv.id}" title="${pad(lv.id)} · ${lv.name}"><b>${pad(lv.id)}</b></button>`));
       });
+      const reach = data.list.reduce((m, lv, i) => (data.unlocked(lv.id) ? i : m), 0);
+      dots.querySelector('.sl-fill').style.setProperty('--f', data.list.length > 1 ? reach / (data.list.length - 1) : 0);
       const done = data.list.filter((l) => data.stars[l.id]).length;
       map.querySelector('.map-prog').innerHTML = `<b>${done}</b> / ${data.list.length} пройдено`;
       only(map);
       selectNode(data.unlocked(data.focus) ? data.focus : 1);
-      map.querySelector(`.node[data-id="${selectedId}"]`)?.focus({ preventScroll: true });
+      map.querySelector('.sl-go button')?.focus({ preventScroll: true });
     },
+    /** Снимки планет готовы: подменить CSS-сферы на них. */
+    setThumbs(t) {
+      thumbs = t;
+      if (!mapData) return;
+      map.querySelectorAll('.slide').forEach((el) => { const key = mapData.list.find((x) => x.id === +el.dataset.id)?.planet; const box = el.querySelector('.sl-planet'); if (key && box) box.innerHTML = planetImg(key); });
+    },
+
     showBriefing(lv, total) {
       const b = BRIEFINGS[lv.id];
       const pl = PLANETS[lv.planet];
@@ -202,9 +266,9 @@ export function createMenus(root, actions) {
       only(brief);
     },
     showPause(lv) {
-      pause.querySelector('.p-eyebrow').textContent = lv.sandbox ? 'Пауза · песочница' : `Пауза · миссия ${pad(lv.id)}`;
+      pause.querySelector('.p-eyebrow').textContent = lv.storm ? 'Пауза · солнечный шторм' : lv.sandbox ? 'Пауза · песочница' : `Пауза · миссия ${pad(lv.id)}`;
       pause.querySelector('.p-title').textContent = lv.name;
-      pause.querySelector('[data-m=briefAgain]').classList.toggle('hidden', !!lv.sandbox);
+      pause.querySelector('[data-m=briefAgain]').classList.toggle('hidden', !!(lv.sandbox || lv.storm));
       only(pause);
     },
     showDossier(planetKey) {
