@@ -1055,6 +1055,7 @@ function boot() {
   const timer = new THREE.Timer();
   timer.connect(document);
   let t = 0, uiTimer = 0;
+  const bc = new THREE.Vector3(), be = new THREE.Vector3();
   function frame(ts) {
     timer.update(ts);
     quality.tick();
@@ -1071,6 +1072,15 @@ function boot() {
     if (follow) updateFollow(dt);
     else if (followWait) updateFollowWait(dt);
     controls.update();
+    if (menus.is('brief')) {
+      // прицел брифинга — на планете, пока камера подлетает
+      const z = +ui.style.zoom || 1;
+      bc.copy(planet.group.position).project(camera);
+      be.setFromMatrixColumn(camera.matrixWorld, 0).multiplyScalar(planetDef.R).add(planet.group.position).project(camera);
+      const sx = ((bc.x + 1) / 2) * innerWidth, sy = ((1 - bc.y) / 2) * innerHeight;
+      const r = Math.hypot(((be.x + 1) / 2) * innerWidth - sx, ((1 - be.y) / 2) * innerHeight - sy);
+      menus.setBriefTarget(sx / z, sy / z, r / z);
+    }
     sky.follow(camera);
 
     const paused = mode === 'play' && menus.anyOpen;
