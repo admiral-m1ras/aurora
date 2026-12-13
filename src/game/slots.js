@@ -48,8 +48,10 @@ export const SLOT_BY_ID = new Proxy(table, {
   },
 });
 
-/** Ближайшая точка оболочки shell к точке p (в целых градусах) с притяжением к узлам сетки и к точкам snapTo. */
-export function slotNear(shell, p, snapTo = [], snapDeg = 5) {
+/** Ближайшая точка оболочки shell к точке p (в целых градусах).
+ *  Притяжение: к узлам сетки — в пределах gridDeg, к занятым точкам snapTo — occDeg (чтобы E и B встали в одно место).
+ *  Нули — точное размещение без привязки (Shift). */
+export function slotNear(shell, p, snapTo = [], gridDeg = 2, occDeg = 5) {
   const r = Math.hypot(p[0], p[1], p[2]) || 1;
   let lat = Math.round((Math.asin(Math.max(-1, Math.min(1, p[1] / r))) * 180) / Math.PI);
   let lon = Math.round((Math.atan2(p[2], -p[0]) * 180) / Math.PI);
@@ -58,15 +60,26 @@ export function slotNear(shell, p, snapTo = [], snapDeg = 5) {
   const id = `${SHELL_PREFIX[shell]}${lat}_${lon}`;
   // притяжение: узлы сетки этой оболочки и занятые точки (чтобы E и B встали в одно место)
   const here = slotPosition(lat, lon, 1);
-  let best = null, bestCos = Math.cos((snapDeg * Math.PI) / 180);
-  for (const cand of [...SLOTS.filter((s) => s.shell === shell).map((s) => s.id), ...snapTo]) {
+  let best = null, bestDeg = Infinity;
+  const consider = (cand, lim) => {
     const s = SLOT_BY_ID[cand];
-    if (!s || s.shell !== shell) continue;
+    if (!s || s.shell !== shell || lim <= 0) return;
     const q = slotPosition(s.lat, s.lon, 1);
-    const c = here[0] * q[0] + here[1] * q[1] + here[2] * q[2];
-    if (c > bestCos) { bestCos = c; best = cand; }
-  }
+    const deg = (Math.acos(Math.max(-1, Math.min(1, here[0] * q[0] + here[1] * q[1] + here[2] * q[2]))) * 180) / Math.PI;
+    if (deg <= lim && deg < bestDeg) { bestDeg = deg; best = cand; }
+  };
+  for (const s of SLOTS) if (s.shell === shell) consider(s.id, gridDeg);
+  for (const cand of snapTo) consider(cand, occDeg);
   return best ?? id;
+}
+
+/** Сдвиг точки оболочки на dLat / dLon градусов (стрелки клавиатуры). */
+export function slotShift(id, dLat, dLon) {
+  const s = SLOT_BY_ID[id];
+  if (!s) return id;
+  const lat = Math.max(-90, Math.min(90, s.lat + dLat));
+  const lon = Math.abs(lat) === 90 ? 0 : (((s.lon + dLon) % 360) + 360) % 360;
+  return `${SHELL_PREFIX[s.shell]}${lat}_${lon}`;
 }
 
 /** Подпись слота для людей: «широта +30°, долгота 45°». */

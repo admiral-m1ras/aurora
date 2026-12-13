@@ -1,7 +1,7 @@
 // Свободное размещение: любая точка оболочки — слот; перенос модуля; решения уровней не меняются.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { SLOT_BY_ID, slotNear, slotPosition, modulesFromLayout } from '../src/game/slots.js';
+import { SLOT_BY_ID, slotNear, slotPosition, slotShift, modulesFromLayout } from '../src/game/slots.js';
 import { TUNING } from '../src/game/config.js';
 import { LevelState } from '../src/game/state.js';
 import { LEVELS } from '../src/game/levels.js';
@@ -20,7 +20,11 @@ test('свободная точка оболочки разбирается из
 test('slotNear: обратное преобразование и притяжение к сетке и к соседу', () => {
   const p = slotPosition(41, 100, TUNING.shells[0]);
   assert.equal(slotNear(0, p), 's41_100');
-  assert.equal(slotNear(0, slotPosition(58, 2, 2.6)), 's60_0'); // в 5° от узла — прилипает
+  assert.equal(slotNear(0, slotPosition(59, 1, 2.6)), 's60_0'); // в 2° от узла — прилипает
+  // из ревью: 56° и 54° не должны утягиваться на узел 60° — именно там результат 72% / 70%
+  assert.equal(slotNear(0, slotPosition(56, 0, 2.6)), 's56_0');
+  assert.equal(slotNear(0, slotPosition(54, 0, 2.6)), 's54_0');
+  assert.equal(slotNear(0, slotPosition(59, 1, 2.6), [], 0, 0), 's59_1'); // Shift: без привязки
   assert.equal(slotNear(1, slotPosition(20, 200, 4.2), ['o22_203']), 'o22_203'); // к занятой точке (E и B в одно место)
   assert.equal(slotNear(0, [0, 5, 0]), 's90_0');
 });
@@ -48,4 +52,10 @@ test('точная позиция важна: на уровне 1 точка м�
   const off = runHeadless(lv, [{ ...lv.solution[0], slot: 's64_0' }]).result;
   assert.ok(free.win && free.value > grid.value, `${free.value} > ${grid.value}`);
   assert.ok(!off.win);
+});
+
+test('стрелки: сдвиг на градусы, у полюса долгота обнуляется', () => {
+  assert.equal(slotShift('s56_0', 1, 0), 's57_0');
+  assert.equal(slotShift('s56_0', 0, -1), 's56_359');
+  assert.equal(slotShift('o89_40', 5, 0), 'o90_0');
 });
