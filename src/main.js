@@ -198,6 +198,7 @@ function boot() {
   }
 
   function startLevel(lv, { brief = true } = {}) {
+    toggleClean(false);
     mode = 'play';
     applyViewOffset();
     controls.autoRotate = false;
@@ -299,7 +300,7 @@ function boot() {
   }
 
   function restart() {
-    stopFollow(false);
+    stopFollow(true);
     audio.mood('calm');
     if (mode === 'play') controls.autoRotate = false;
     phase = 'edit';
@@ -361,6 +362,7 @@ function boot() {
 
   function finishWave() {
     phase = 'done';
+    const wasFollowing = !!follow;
     stopFollow(false);
     audio.mood('calm');
     const flips = wave.flipCount;
@@ -374,6 +376,7 @@ function boot() {
     if (level.goal.type === 'selector') res.bad = selectorValues(level, wave.score).bad;
     if (level.goal.parts) res.storm = partValues(level, wave.score)[level.goal.parts.findIndex((p) => p.avoid)];
     if (level.sandbox) {
+      if (wasFollowing) flyTo('side', 1.4, 0.6);
       const T = wave.score.totalEnergy || 1;
       hud.toast(`Волна прошла: север ${Math.round((wave.score.north / T) * 100)}%, юг ${Math.round((wave.score.south / T) * 100)}%. R — ещё раз`, 3500);
       syncToggles();
@@ -386,7 +389,7 @@ function boot() {
       const prev = progress.stars[level.id] ?? 0;
       // в режиме показа раскладки готовые: звёзды и обучение в обычный прогресс не пишем
       if (!demo && res.stars > prev) { progress.stars[level.id] = res.stars; saveProgress(progress); }
-    } else audio.lose();
+    } else { audio.lose(); if (wasFollowing) flyTo('side', 1.4, 0.6); }
     const idx = LEVELS.indexOf(level);
     hud.showResult(res, idx >= 0 && idx < LEVELS.length - 1, BRIEFINGS[level.id]?.debrief);
     if (!demo && res.win && level.id === 1) { progress.seen = { ...(progress.seen ?? {}), tutorial: true }; saveProgress(progress); }

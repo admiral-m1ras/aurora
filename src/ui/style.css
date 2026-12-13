@@ -387,7 +387,7 @@ button.chip.danger:hover { border-color: var(--hot); color: #ffd0da; }
 /* полёт с частицей: остаются цель, время и лаборатория; чистый вид (U): только сцена */
 .hud-el { transition: opacity .4s ease; }
 body.following .hud-mission, body.following .hud-tool, body.following .hud-side, body.following .dock { opacity: 0; pointer-events: none; }
-#ui.clean .hud-el, #ui.clean .lab, #ui.clean .coach { opacity: 0; pointer-events: none; }
+#ui.clean .hud-el, #ui.clean .lab, #ui.clean .coach, #ui.clean .coach-ring { opacity: 0; pointer-events: none; }
 .lab-note, .lab-hint { color: var(--mute); margin: 6px 0; line-height: 1.45; }
 .lab details { margin: 6px 0; } .lab summary { cursor: pointer; color: var(--a2); }
 

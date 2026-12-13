@@ -74,6 +74,7 @@ export function createAudio() {
     }
   }
   function music() {
+    if (nextChord < ctx.currentTime) nextChord = ctx.currentTime + 0.1; // вкладка была скрыта: не догоняем пропущенные аккорды
     if (ctx.currentTime < nextChord - 0.2) return;
     const storm = mood === 'storm';
     const set = storm ? STORM : CALM;
