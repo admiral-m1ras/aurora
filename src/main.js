@@ -28,6 +28,7 @@ import { loadModels, addModelLighting, getModel } from './render/models.js';
 import { createHud } from './ui/hud.js';
 import { createMenus } from './ui/menu.js';
 import { runIntro, initCursor } from './ui/fx.js';
+import { loadFonts } from './ui/fonts.js';
 import { createCoach } from './ui/coach.js';
 import { BRIEFINGS } from './game/briefings.js';
 import { createLabPanel } from './ui/lab.js';
@@ -838,8 +839,9 @@ function boot() {
 
   hud.setDemo(demo);
   initCursor();
+  const fontsReady = loadFonts();
   // модели встроены в сборку; разбор занимает доли секунды, потом — первый экран
-  const ready = loadModels().then(() => {
+  const ready = Promise.all([loadModels(), fontsReady]).then(() => {
     station = getModel('station');
     if (station) { station.scale.setScalar(1.15); station.position.set(1.2, 2.3, 0.9); station.rotation.x = 0.35; scene.add(station); }
   }).finally(() => {

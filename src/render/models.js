@@ -28,7 +28,13 @@ export function loadModels() {
     try {
       loader.parse(toBuffer(url), '', (gltf) => {
         const root = gltf.scene;
-        root.traverse((o) => { if (o.isMesh) { o.castShadow = false; o.receiveShadow = false; } });
+        // свечение в моделях задано силой 3–4: со свечением сцены (bloom) огоньки расплывались в пятна
+        const seen = new Set();
+        root.traverse((o) => {
+          if (!o.isMesh) return;
+          o.castShadow = false; o.receiveShadow = false;
+          for (const m of [].concat(o.material)) if (!seen.has(m)) { seen.add(m); if (m.emissiveIntensity > 1) m.emissiveIntensity *= 0.45; }
+        });
         templates[name] = root;
         resolve();
       }, (err) => { console.warn(`модель ${name} не загрузилась`, err); resolve(); });
@@ -60,12 +66,12 @@ export function getModel(name, key = '', variant = null) {
 
 /** Свет для моделей: Солнце слева, мягкая заливка и отражения от процедурной «комнаты». */
 export function addModelLighting(renderer, scene, sunPos) {
-  const sun = new THREE.DirectionalLight(0xfff1dc, 2.6);
+  const sun = new THREE.DirectionalLight(0xfff1dc, 1.8);
   sun.position.copy(sunPos);
   scene.add(sun, sun.target);
-  scene.add(new THREE.HemisphereLight(0x9cc8ff, 0x0a0f1e, 0.45));
+  scene.add(new THREE.HemisphereLight(0x9cc8ff, 0x0a0f1e, 0.35));
   const pmrem = new THREE.PMREMGenerator(renderer);
   scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
-  scene.environmentIntensity = 0.55;
+  scene.environmentIntensity = 0.4;
   pmrem.dispose();
 }

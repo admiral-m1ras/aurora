@@ -84,10 +84,11 @@ void main() {
   float cityMask = land * (1.0 - ice) * smoothstep(0.55, 0.75, fbm(p * 9.0 + vec3(2.0)));
   float sparks = smoothstep(0.62, 0.8, vnoise(p * 140.0)) * cityMask;
   vec3 night = vec3(1.0, 0.68, 0.3) * sparks * 1.4;
-  col = lit * day + night * (1.0 - day) + col * 0.015;
-  // красноватый край терминатора
-  col += vec3(0.35, 0.12, 0.03) * (1.0 - abs(nd) * 6.0) * 0.08 * step(-0.17, nd);
-  gl_FragColor = vec4(col, 1.0);
+  col = lit * day + night * (1.0 - day) + col * 0.03;
+  // красноватый край терминатора (только узкая полоса: без отрицательных значений,
+  // иначе bloom разносит их красно-фиолетовыми пятнами)
+  col += vec3(0.35, 0.12, 0.03) * max(1.0 - abs(nd) * 9.0, 0.0) * 0.035 * step(-0.12, nd);
+  gl_FragColor = vec4(max(col, vec3(0.0)), 1.0);
 }`;
 
 const marsFrag = /* glsl */ `
@@ -128,7 +129,7 @@ void main() {
   float nd = dot(N, sunDir);
   float day = smoothstep(-0.08, 0.2, nd);
   vec3 lit = col * (0.02 + 1.05 * max(nd, 0.0));
-  gl_FragColor = vec4(lit * day + col * 0.012, 1.0);
+  gl_FragColor = vec4(lit * day + col * 0.03, 1.0);
 }`;
 
 const cloudFrag = /* glsl */ `
@@ -201,7 +202,7 @@ void main() {
   // потемнение к краю диска
   vec3 V = normalize(cameraPosition - vW);
   lit *= 0.55 + 0.45 * pow(max(dot(N, V), 0.0), 0.35);
-  gl_FragColor = vec4(lit * day + col * 0.01, 1.0);
+  gl_FragColor = vec4(lit * day + col * 0.03, 1.0);
 }`;
 
 // Кольца: плотность по радиусу (с делением Кассини) и тень планеты.

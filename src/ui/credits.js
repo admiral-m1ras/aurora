@@ -9,6 +9,7 @@ export const CREDITS = [
   ['Текстура Земли', 'NASA Visible Earth, «Blue Marble: Next Generation» (NASA Earth Observatory) — общественное достояние. Облака и огни городов — процедурные.'],
   ['Физика', 'Сила Лоренца F = q·(E + v×B), интегратор Бориса. Масштабы условные — см. «Досье».'],
   ['Факты в «Досье»', 'NASA (Planetary Fact Sheets, JPL, Webb), ESA, NOAA (NCEI, SWPC), British Geological Survey, статьи в Science и Nature Astronomy. Источники перечислены в досье каждой планеты.'],
+  ['Шрифт', 'Unbounded — The Unbounded Project Authors, лицензия SIL Open Font License 1.1 (пакет @fontsource-variable/unbounded 5.3.1). Шрифт встроен в игру, текст лицензии — в исходниках (src/assets/fonts/OFL-Unbounded.txt).'],
   ['Библиотека', 'three.js 0.187.0 — лицензия MIT, текст ниже. Сборка — Vite (MIT).'],
 ];
 
