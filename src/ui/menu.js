@@ -32,11 +32,11 @@ export function goalLine(lv) {
 
 export function createMenus(root, actions) {
   const title = h(`<div class="overlay screen title-screen">
-    <header class="topbar"><div class="brand"><span class="logo"></span><span>Станция «Аврора»</span></div>
+    <header class="topbar"><div class="brand"><span class="logo"></span><span>Станция «Aurora»</span></div>
       <div class="tb-right"><span class="tb-prog"></span><button class="chip mute-btn" data-m="mute"></button></div></header>
     <div class="title-main">
       <div class="eyebrow">Головоломка о силе Лоренца</div>
-      <h1 class="wordmark" aria-label="Аврора">АВРОРА</h1>
+      <h1 class="wordmark" aria-label="Aurora">AURORA</h1>
       <p class="sub">Солнечный ветер — это заряженные частицы. Ставь модули поля, гни их пути силой Лоренца и зажигай полярные сияния на шести планетах.</p>
       <div class="law-line"><span class="law">F = q·(E + v×B)</span><span class="law-note">главный закон игры</span></div>
       <nav class="menu-list">

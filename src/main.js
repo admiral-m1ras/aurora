@@ -43,7 +43,7 @@ function hasWebGL2() {
 
 function boot() {
   if (!hasWebGL2()) {
-    document.body.innerHTML = '<div class="nowebgl"><div>Браузер не поддерживает WebGL2, без него «Аврора» не запустится.<br>Откройте игру в свежем Chrome или Edge и проверьте, что аппаратное ускорение включено (Настройки → Система).</div></div>';
+    document.body.innerHTML = '<div class="nowebgl"><div>Браузер не поддерживает WebGL2, без него «Aurora» не запустится.<br>Откройте игру в свежем Chrome или Edge и проверьте, что аппаратное ускорение включено (Настройки → Система).</div></div>';
     return;
   }
   const app = document.getElementById('app');
@@ -86,7 +86,7 @@ function boot() {
   const shock = createShockwave();
   scene.add(shock.group);
   addModelLighting(renderer, scene, SUN_POS);
-  let station = null; // станция «Аврора» на заставке
+  let station = null; // станция «Aurora» на заставке
 
   const progress = loadProgress();
   const ui = document.getElementById('ui');
@@ -299,6 +299,7 @@ function boot() {
   function restart() {
     if (mode === 'play') controls.autoRotate = false;
     phase = 'edit';
+    moduleView.setSlotsDim(false);
     wave = null;
     setSignQuiet(1);
     sim.reset();
@@ -346,6 +347,7 @@ function boot() {
       onDeposit: (pole, lon, e) => { aurora.deposit(pole, lon, e); if (mode === 'play') audio.ping(pole); },
     });
     phase = 'running';
+    moduleView.setSlotsDim(true); // ромбы слотов не спорят с частицами
     sun.flare();
     if (mode === 'play') audio.wave();
     previewKey = '';
@@ -375,11 +377,12 @@ function boot() {
       audio.win();
       victoryShot();
       const prev = progress.stars[level.id] ?? 0;
-      if (res.stars > prev) { progress.stars[level.id] = res.stars; saveProgress(progress); }
+      // в режиме показа раскладки готовые: звёзды и обучение в обычный прогресс не пишем
+      if (!demo && res.stars > prev) { progress.stars[level.id] = res.stars; saveProgress(progress); }
     } else audio.lose();
     const idx = LEVELS.indexOf(level);
     hud.showResult(res, idx >= 0 && idx < LEVELS.length - 1, BRIEFINGS[level.id]?.debrief);
-    if (res.win && level.id === 1) { progress.seen = { ...(progress.seen ?? {}), tutorial: true }; saveProgress(progress); }
+    if (!demo && res.win && level.id === 1) { progress.seen = { ...(progress.seen ?? {}), tutorial: true }; saveProgress(progress); }
     syncToggles();
   }
 

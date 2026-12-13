@@ -7,8 +7,8 @@ export function runIntro(promise, minMs = 1100) {
   if (reduced()) return promise.catch(() => {});
   const el = document.createElement('div');
   el.className = 'intro';
-  el.innerHTML = `<div class="in-row"><span>Станция «Аврора»</span><span class="in-status">Связь с Землёй</span></div>
-    <div class="in-mid"><div class="in-count">000</div><div class="in-word">АВРОРА</div></div>
+  el.innerHTML = `<div class="in-row"><span>Станция «Aurora»</span><span class="in-status">Связь с Землёй</span></div>
+    <div class="in-mid"><div class="in-count">000</div><div class="in-word">AURORA</div></div>
     <div class="in-bar"><i></i></div>
     <div class="in-row"><span>F = q·(E + v×B)</span><span>Солнечный ветер · 400 км/с</span></div>`;
   document.body.appendChild(el);

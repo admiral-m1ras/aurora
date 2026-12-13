@@ -1,4 +1,4 @@
-/* «Аврора» — интерфейс станции. Только системные шрифты, без внешних файлов. */
+/* «Aurora» — интерфейс станции. Заголовки — встроенный шрифт Unbounded, остальное — системные шрифты. */
 :root {
   --bg: #02040b;
   --ink: #eaf2ff; --ink2: #c3d2ec; --mute: #8193b5; --faint: rgba(200, 220, 255, 0.09); --line: rgba(200, 220, 255, 0.14);
@@ -269,7 +269,9 @@ button.chip.danger:hover { border-color: var(--hot); color: #ffd0da; }
 .tl-segs i.storm { background: repeating-linear-gradient(135deg, var(--hot) 0 4px, #ff7a92 4px 8px); box-shadow: 0 0 12px rgba(255, 61, 99, 0.6); }
 .tl-flips i { position: absolute; top: -5px; bottom: -5px; width: 2px; background: #fff; box-shadow: 0 0 8px #fff; }
 .tl-cursor { position: absolute; top: -4px; bottom: -4px; width: 2px; background: var(--a2); box-shadow: 0 0 10px var(--a2); transition: left 0.1s linear; }
-.tl-labels { position: relative; height: 16px; margin-top: 4px; }
+.timeline { position: relative; }
+.tl-labels { position: relative; height: 16px; margin-top: 4px; margin-right: 60px; }
+.tl-now { position: absolute; right: 0; bottom: 0; font: 600 11px var(--mono); color: var(--a2); font-variant-numeric: tabular-nums; }
 .tl-labels span { position: absolute; font: 10px var(--mono); color: var(--mute); white-space: nowrap; letter-spacing: 0.05em; }
 .tl-labels span.storm { color: #ff8aa2; }
 .comms { display: flex; gap: 10px; align-items: baseline; padding: 7px 14px; background: rgba(4, 8, 18, 0.7); border-left: 2px solid var(--a2); backdrop-filter: blur(10px); transition: opacity 0.4s; max-width: 100%; }

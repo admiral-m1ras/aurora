@@ -59,7 +59,7 @@ export function createParticleView(capacity, trailSlots = 160, trailLen = 28) {
           a = smoothstep(0.15, 0.0, abs(r - 0.72)) + 0.8 * smoothstep(0.35, 0.0, r);
         }
         if (a < 0.01) discard;
-        gl_FragColor = vec4(vC * a * 0.9, 1.0);
+        gl_FragColor = vec4(vC * a * 1.7, 1.0); // ярче порога свечения сцены: частицы светятся, модели — нет
       }`,
     transparent: true, blending: THREE.AdditiveBlending, depthWrite: false,
   });
