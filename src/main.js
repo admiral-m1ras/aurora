@@ -43,7 +43,7 @@ function hasWebGL2() {
 
 function boot() {
   if (!hasWebGL2()) {
-    document.body.innerHTML = '<div class="nowebgl"><div>Браузер не поддерживает WebGL2, без него «Аврора» не запустится.<br>Откройте игру в свежем Chrome или Edge и проверьте, что аппаратное ускорение включено (Настройки → Система).</div></div>';
+    document.body.innerHTML = '<div class="nowebgl"><div>Браузер не поддерживает WebGL2, без него «Aurora» не запустится.<br>Откройте игру в свежем Chrome или Edge и проверьте, что аппаратное ускорение включено (Настройки → Система).</div></div>';
     return;
   }
   const app = document.getElementById('app');
@@ -86,7 +86,7 @@ function boot() {
   const shock = createShockwave();
   scene.add(shock.group);
   addModelLighting(renderer, scene, SUN_POS);
-  let station = null; // станция «Аврора» на заставке
+  let station = null; // станция «Aurora» на заставке
 
   const progress = loadProgress();
   const ui = document.getElementById('ui');

@@ -3,7 +3,7 @@
   "private": true,
   "version": "1.0.0",
   "type": "module",
-  "description": "Аврора — браузерная 3D-головоломка про силу Лоренца и полярные сияния",
+  "description": "Aurora — браузерная 3D-головоломка про силу Лоренца и полярные сияния",
   "scripts": {
     "dev": "vite",
     "build": "vite build",
