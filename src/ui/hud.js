@@ -133,7 +133,7 @@ export function createHud(root, actions) {
     <div class="t-effect"></div>
     <div class="t-row"><span class="t-lab">Поле</span><button class="sq" data-a="rotL" title="Повернуть (Q)">⟲</button><button class="sq" data-a="rotR" title="Повернуть (E)">⟳</button><span class="t-note">Q / E · колесо</span></div>
     <div class="t-row"><span class="t-lab">Сила</span><button class="sq" data-s="1">1</button><button class="sq" data-s="2">2</button><button class="sq" data-s="3">3</button></div>
-    <div class="t-note">ЛКМ по слоту — поставить · ПКМ — убрать · клик по частице — лаборатория</div></div>`);
+    <div class="t-note">ЛКМ по слоту — поставить · тяни модуль — двигать куда угодно · ПКМ — убрать · клик по частице — лаборатория</div></div>`);
   const dock = h(`<div class="dock">
     <button class="launch" data-a="wave">${ICONS.play}<span>Пуск волны</span><kbd>Пробел</kbd></button>
     <div class="dock-sep"></div>

@@ -6,7 +6,8 @@ import { LEVELS, LEVEL_BY_ID, SANDBOX } from './game/levels.js';
 import { PLANETS } from './game/planets.js';
 import { WaveRun, evaluate, PHYS_DT, FIELD_UNITS, OVAL_LAT, emptyScore, selectorValues, partValues, levelColliders } from './game/wave.js';
 import { LevelState, loadProgress, saveProgress, keyOf } from './game/state.js';
-import { SLOT_BY_ID, modulesFromLayout } from './game/slots.js';
+import { SLOT_BY_ID, modulesFromLayout, slotNear } from './game/slots.js';
+import { TUNING } from './game/config.js';
 import { measure } from './game/lab.js';
 import { buildField, magLatitude } from './physics/fields.js';
 import { renderPlanetThumbs } from './render/thumbs.js';
@@ -263,7 +264,7 @@ function boot() {
       coach.start([
         { id: 'hover', until: 'hover', anchor: slotAt('s60_0'), text: 'Наведи курсор на <b>светящийся слот</b> над планетой. Призрак модуля и пунктир покажут, куда полетят протоны.' },
         { id: 'place', until: 'place', anchor: slotAt('s60_0'), text: '<b>Клик</b> — поставить модуль сюда.' },
-        { id: 'aim', until: 'aim', manual: true, anchor: slotAt('s60_0'), text: 'Пунктир должен упереться в <b style="color:var(--a1)">зелёное кольцо</b> — северный овал. <kbd>Q</kbd> / <kbd>E</kbd> или колесо мыши поворачивают поле, <kbd>1</kbd> <kbd>2</kbd> <kbd>3</kbd> — сила.' },
+        { id: 'aim', until: 'aim', manual: true, anchor: slotAt('s60_0'), text: 'Пунктир должен упереться в <b style="color:var(--a1)">зелёное кольцо</b> — северный овал. <kbd>Q</kbd> / <kbd>E</kbd> или колесо мыши поворачивают поле, <kbd>1</kbd> <kbd>2</kbd> <kbd>3</kbd> — сила. Модуль можно и <b>перетащить мышью</b> в любую точку оболочки.' },
         { id: 'wave', until: 'wave', anchor: rectAt('wave'), below: true, text: 'Готово? <kbd>Пробел</kbd> — пустить волну. Модули во время волны не трогаем, <kbd>R</kbd> — начать заново.' },
         { id: 'watch', until: 'end', anchor: null, text: 'Смотри, как поле закручивает протоны. <b>Клик по частице</b> откроет лабораторию: там считается радиус дуги r = m·v⊥ / (|q|·B).' },
       ]);
@@ -987,6 +988,7 @@ function boot() {
   }
 
   // --- ввод
+  let drag = null; // модуль, который тащат мышью (см. ниже)
   const raycaster = new THREE.Raycaster();
   const mouse = new THREE.Vector2();
   let downAt = null;
@@ -1012,7 +1014,7 @@ function boot() {
     }
     if (prevS !== hoverSlot) moduleView.setHover(hoverSlot);
     if (hoverSlot) coach.event('hover');
-    renderer.domElement.style.cursor = hoverSlot || hoverModule ? 'pointer' : '';
+    if (!drag) renderer.domElement.style.cursor = hoverModule ? 'grab' : hoverSlot ? 'pointer' : '';
     if (prevS !== hoverSlot || prevM !== hoverModule) updateGhost();
   }
   const canvas = renderer.domElement;
@@ -1056,6 +1058,65 @@ function boot() {
       layoutChanged();
     }
   });
+  // --- перетаскивание модуля по своей оболочке: ячейки — только удобные точки, модуль можно увести куда угодно.
+  // Прогноз и силовые линии пересчитываются на ходу — видно, как поле гнёт траекторию.
+  const dragSphere = new THREE.Sphere(new THREE.Vector3(), 1), dragHit = new THREE.Vector3();
+  canvas.addEventListener('pointerdown', (e) => {
+    if (e.button !== 0 || mode !== 'play' || cine || follow) return;
+    pick(e);
+    if (!hoverModule || (phase === 'running' && !storm)) return;
+    drag = { key: hoverModule, x: e.clientX, y: e.clientY, started: false, lastApply: 0, lastTick: 0, pending: false };
+    controls.enabled = false; // камера не крутится, пока держим модуль
+  }, { capture: true });
+  function applyDrag() { drag.pending = false; drag.lastApply = performance.now(); layoutChanged(); }
+  window.addEventListener('pointermove', (e) => {
+    if (!drag) return;
+    if (!drag.started) {
+      if (Math.hypot(e.clientX - drag.x, e.clientY - drag.y) < 5) return;
+      if (!editable('move') || !st.find(drag.key)) { endDrag(); return; }
+      drag.started = true;
+      drag.shell = SLOT_BY_ID[st.find(drag.key).slot].shell;
+      st.selected = drag.key;
+      moduleView.showGuide(drag.shell);
+      moduleView.setHover(null);
+      canvas.style.cursor = 'grabbing';
+      closeLab();
+    }
+    const r = canvas.getBoundingClientRect();
+    mouse.set(((e.clientX - r.left) / r.width) * 2 - 1, -((e.clientY - r.top) / r.height) * 2 + 1);
+    raycaster.setFromCamera(mouse, camera);
+    dragSphere.radius = TUNING.shells[drag.shell];
+    // курсор над сферой — точка на её лицевой стороне; за краем — ближайшая точка обода
+    const p = raycaster.ray.intersectSphere(dragSphere, dragHit) ?? raycaster.ray.closestPointToPoint(dragSphere.center, dragHit);
+    const m = st.find(drag.key);
+    const id = slotNear(drag.shell, p.toArray(), st.layout.filter((x) => x !== m).map((x) => x.slot));
+    if (id !== m.slot && st.move(drag.key, id)) {
+      drag.key = keyOf(id, m.kind ?? 'B');
+      drag.pending = true;
+      const now = performance.now();
+      if (now - drag.lastTick > 70) { audio.tick(); drag.lastTick = now; }
+      if (now - drag.lastApply > 40) applyDrag();
+    }
+  });
+  function endDrag() {
+    if (!drag) return;
+    const d = drag;
+    if (d.pending) applyDrag();
+    drag = null;
+    controls.enabled = true;
+    moduleView.showGuide(null);
+    canvas.style.cursor = '';
+    if (d.started) {
+      downAt = null; // это было перетаскивание, а не клик
+      audio.place();
+      coach.event('aim');
+      const s = SLOT_BY_ID[st.find(d.key)?.slot];
+      if (s) hud.toast(`Модуль перенесён: шир. ${s.lat > 0 ? '+' : ''}${s.lat}°, долг. ${s.lon}°`, 1600);
+    }
+  }
+  window.addEventListener('pointerup', endDrag, true);
+  window.addEventListener('blur', endDrag);
+
   canvas.addEventListener('contextmenu', (e) => e.preventDefault());
   canvas.addEventListener('wheel', (e) => {
     if (mode !== 'play' || !(hoverModule || hoverSlot)) return;
