@@ -1,12 +1,13 @@
-// Процедурные планеты: Земля, Марс, газовые и ледяные гиганты, кольца Сатурна; атмосфера по Френелю.
+// Планеты: Земля (карта NASA + процедурные облака и огни), Марс, газовые и ледяные гиганты, кольца Сатурна; атмосфера по Френелю.
 import * as THREE from 'three';
 import { NOISE } from './glsl.js';
 import jupiterUrl from '../assets/textures/jupiter.webp?inline';
 import saturnUrl from '../assets/textures/saturn.webp?inline';
 import uranusUrl from '../assets/textures/uranus.webp?inline';
 import neptuneUrl from '../assets/textures/neptune.webp?inline';
+import earthUrl from '../assets/textures/earth.webp?inline';
 
-const TEXTURES = { jupiter: jupiterUrl, saturn: saturnUrl, uranus: uranusUrl, neptune: neptuneUrl };
+const TEXTURES = { earth: earthUrl, jupiter: jupiterUrl, saturn: saturnUrl, uranus: uranusUrl, neptune: neptuneUrl };
 
 const surfaceVert = /* glsl */ `
 varying vec3 vObj;
@@ -23,32 +24,52 @@ void main() {
 const earthFrag = /* glsl */ `
 uniform vec3 sunDir;
 uniform float time;
+uniform sampler2D map; uniform float useMap;
 varying vec3 vObj;
 varying vec3 vN;
 varying vec3 vW;
 ${NOISE}
 void main() {
   vec3 p = normalize(vObj);
-  float h = fbm(p * 1.7 + vec3(3.0)) + 0.18 * fbm(p * 6.0);
-  float sea = 0.62;
-  float land = smoothstep(sea, sea + 0.015, h);
   float lat = abs(p.y);
-  // океан: глубже — темнее
-  vec3 deep = vec3(0.01, 0.05, 0.16);
-  vec3 shallow = vec3(0.03, 0.22, 0.38);
-  vec3 ocean = mix(deep, shallow, smoothstep(sea - 0.12, sea, h));
-  // суша: зелень, степь, пустыня, горы
-  float dry = fbm(p * 3.1 + vec3(7.0));
-  vec3 green = vec3(0.07, 0.20, 0.06);
-  vec3 steppe = vec3(0.30, 0.28, 0.13);
-  vec3 desert = vec3(0.55, 0.42, 0.24);
-  vec3 ground = mix(green, steppe, smoothstep(0.42, 0.58, dry));
-  ground = mix(ground, desert, smoothstep(0.58, 0.68, dry) * (1.0 - smoothstep(0.35, 0.6, lat)));
-  ground = mix(ground, vec3(0.35, 0.33, 0.31), smoothstep(0.78, 0.9, h));
-  vec3 col = mix(ocean, ground, land);
-  // полярные шапки
-  float ice = smoothstep(0.80, 0.86, lat + 0.06 * fbm(p * 8.0));
-  col = mix(col, vec3(0.85, 0.9, 0.95), ice);
+  vec3 col; float land; float ice;
+  if (useMap > 0.5) {
+    // настоящая карта (NASA Blue Marble) в развёртке как у SphereGeometry (без зеркала);
+    // на старте к Солнцу (−X) повёрнуты Африка и Европа. Шов прячем выбором производных
+    vec2 uv = vec2(fract(1.0 - atan(p.z, p.x) / 6.2831853), 0.5 + asin(clamp(p.y, -1.0, 1.0)) / 3.14159265);
+    vec2 dx = dFdx(uv), dy = dFdy(uv);
+    vec2 ub = vec2(fract(uv.x + 0.5), uv.y);
+    vec2 dx2 = dFdx(ub), dy2 = dFdy(ub);
+    if (abs(dx2.x) + abs(dy2.x) < abs(dx.x) + abs(dy.x)) { dx.x = dx2.x; dy.x = dy2.x; }
+    vec3 tex = textureGrad(map, uv, dx, dy).rgb;
+    // маска суши по цвету: океан синий и тёмный, суша зелёная или жёлтая, лёд белый
+    vec3 s = sqrt(tex);
+    land = smoothstep(0.004, 0.03, (s.r + s.g) * 0.5 - s.b);
+    ice = smoothstep(0.55, 0.68, min(s.r, min(s.g, s.b)));
+    land = max(land, ice);
+    // океан на карте почти чёрный — немного поднимаем синеву
+    col = tex * 1.1 + vec3(0.002, 0.009, 0.03) * (1.0 - land);
+  } else {
+    float h = fbm(p * 1.7 + vec3(3.0)) + 0.18 * fbm(p * 6.0);
+    float sea = 0.62;
+    land = smoothstep(sea, sea + 0.015, h);
+    // океан: глубже — темнее
+    vec3 deep = vec3(0.01, 0.05, 0.16);
+    vec3 shallow = vec3(0.03, 0.22, 0.38);
+    vec3 ocean = mix(deep, shallow, smoothstep(sea - 0.12, sea, h));
+    // суша: зелень, степь, пустыня, горы
+    float dry = fbm(p * 3.1 + vec3(7.0));
+    vec3 green = vec3(0.07, 0.20, 0.06);
+    vec3 steppe = vec3(0.30, 0.28, 0.13);
+    vec3 desert = vec3(0.55, 0.42, 0.24);
+    vec3 ground = mix(green, steppe, smoothstep(0.42, 0.58, dry));
+    ground = mix(ground, desert, smoothstep(0.58, 0.68, dry) * (1.0 - smoothstep(0.35, 0.6, lat)));
+    ground = mix(ground, vec3(0.35, 0.33, 0.31), smoothstep(0.78, 0.9, h));
+    col = mix(ocean, ground, land);
+    // полярные шапки
+    ice = smoothstep(0.80, 0.86, lat + 0.06 * fbm(p * 8.0));
+    col = mix(col, vec3(0.85, 0.9, 0.95), ice);
+  }
 
   vec3 N = normalize(vN);
   vec3 V = normalize(cameraPosition - vW);
@@ -57,9 +78,9 @@ void main() {
   vec3 lit = col * (0.03 + 1.0 * max(nd, 0.0));
   // блик на воде
   vec3 H = normalize(sunDir + V);
-  float spec = pow(max(dot(N, H), 0.0), 60.0) * (1.0 - land) * (1.0 - ice);
-  lit += vec3(1.0, 0.9, 0.7) * spec * 0.6 * day;
-  // огни городов на ночной стороне
+  float spec = pow(max(dot(N, H), 0.0), useMap > 0.5 ? 140.0 : 60.0) * (1.0 - land) * (1.0 - ice);
+  lit += vec3(1.0, 0.9, 0.7) * spec * (useMap > 0.5 ? 0.35 : 0.6) * day;
+  // огни городов на ночной стороне — только на суше без льда
   float cityMask = land * (1.0 - ice) * smoothstep(0.55, 0.75, fbm(p * 9.0 + vec3(2.0)));
   float sparks = smoothstep(0.62, 0.8, vnoise(p * 140.0)) * cityMask;
   vec3 night = vec3(1.0, 0.68, 0.3) * sparks * 1.4;
@@ -251,17 +272,19 @@ export function createPlanet(def) {
       },
       vertexShader: surfaceVert, fragmentShader: gasFrag,
     });
-    if (TEXTURES[def.texture]) {
-      // текстура встроена в сборку (data URL): без сетевых запросов
-      new THREE.TextureLoader().load(TEXTURES[def.texture], (tex) => {
-        tex.colorSpace = THREE.SRGBColorSpace;
-        tex.anisotropy = 4;
-        surfaceMat.uniforms.map.value = tex;
-        surfaceMat.uniforms.useMap.value = 1;
-      });
-    }
+  } else if (isEarth) {
+    surfaceMat = new THREE.ShaderMaterial({ uniforms: { ...uniforms, map: { value: null }, useMap: { value: 0 } }, vertexShader: surfaceVert, fragmentShader: earthFrag });
   } else {
-    surfaceMat = new THREE.ShaderMaterial({ uniforms, vertexShader: surfaceVert, fragmentShader: isEarth ? earthFrag : marsFrag });
+    surfaceMat = new THREE.ShaderMaterial({ uniforms, vertexShader: surfaceVert, fragmentShader: marsFrag });
+  }
+  if (TEXTURES[def.texture]) {
+    // текстура встроена в сборку (data URL): без сетевых запросов
+    new THREE.TextureLoader().load(TEXTURES[def.texture], (tex) => {
+      tex.colorSpace = THREE.SRGBColorSpace;
+      tex.anisotropy = 4;
+      surfaceMat.uniforms.map.value = tex;
+      surfaceMat.uniforms.useMap.value = 1;
+    });
   }
   const surface = new THREE.Mesh(geo, surfaceMat);
   spin.add(surface);

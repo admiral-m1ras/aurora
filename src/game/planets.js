@@ -14,6 +14,7 @@ export const PLANETS = {
     key: 'earth',
     name: 'Земля',
     R: 1,
+    texture: 'earth', // NASA Visible Earth, Blue Marble — общественное достояние
     // поле на магнитном экваторе у поверхности, игровые единицы
     B0: TUNING.earthB0,
     // ось поля наклонена примерно на 10° к оси вращения
