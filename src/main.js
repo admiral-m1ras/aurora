@@ -19,6 +19,9 @@ import { createAurora } from './render/aurora.js';
 import { createFieldLines } from './render/fieldlines.js';
 import { createModuleView } from './render/modules.js';
 import { computePrediction, createPredictionView } from './render/predict.js';
+import { createTraces } from './render/traces.js';
+import { createBeams } from './render/beams.js';
+import { STORM_LEVEL, STORM, stormWave, stormLevel, stormDamage, stormPoints, stormBeams } from './game/storm.js';
 import { createSatellites } from './render/satellites.js';
 import { createLabView } from './render/labview.js';
 import { createPost } from './render/post.js';
@@ -26,7 +29,7 @@ import { createGate } from './render/gate.js';
 import { createShockwave } from './render/shockwave.js';
 import { createQuality } from './render/quality.js';
 import { loadModels, addModelLighting, getModel } from './render/models.js';
-import { createHud } from './ui/hud.js';
+import { createHud, winTitle } from './ui/hud.js';
 import { createMenus } from './ui/menu.js';
 import { runIntro, initCursor } from './ui/fx.js';
 import { loadFonts } from './ui/fonts.js';
@@ -78,6 +81,10 @@ function boot() {
   scene.add(fieldLines.group);
   const predictView = createPredictionView();
   scene.add(predictView.group);
+  const traces = createTraces(); // прошлая попытка: настоящие пути частиц
+  scene.add(traces.group);
+  const beams = createBeams(); // шторм: откуда пойдёт волна
+  scene.add(beams.group);
   const satellites = createSatellites();
   scene.add(satellites.group);
   const labView = createLabView();
@@ -100,6 +107,8 @@ function boot() {
   let showPredict = false, slow = false, showLines = false, sign = 1;
   let peeked = false; // на этой миссии уже видели прогноз траекторий
   let demoLayout = false; // на поле готовая раскладка из режима показа: результат в прогресс не идёт
+  let lastTraces = null, showCompare = true; // пути частиц последней волны на этой миссии
+  let storm = null; // состояние «Солнечного шторма», когда он открыт
   let lastWin = false; // последняя волна выиграна: только тогда Enter ведёт к следующей миссии
   let hoverSlot = null, hoverModule = null, previewKey = '';
   let acc = 0, simSteps = 0, auroraLit = false;
@@ -115,6 +124,7 @@ function boot() {
     predict: () => togglePredict(),
     slow: () => toggleSlow(),
     lines: () => toggleLines(),
+    compare: () => toggleCompare(),
     lever: () => flipSign(),
     kind: (k) => setKind(k),
     restart: () => restart(),
@@ -133,6 +143,7 @@ function boot() {
     levels: () => openLevels(),
     continue: () => startLevel(nextOpenLevel()),
     sandbox: () => startLevel(SANDBOX, { brief: false }),
+    storm: () => startLevel(STORM_LEVEL, { brief: false }),
     brief: (id) => startLevel(LEVEL_BY_ID[id]),
     go: () => beginMission(),
     briefAgain: () => showBriefing(),
@@ -177,6 +188,11 @@ function boot() {
     peeked = false;
     demoLayout = false;
     lastWin = false;
+    storm = null;
+    beams.show(null);
+    lastTraces = null;
+    traces.cancel();
+    traces.show(null);
     level = lv;
     st = new LevelState(lv);
     const def = PLANETS[lv.planet];
@@ -214,7 +230,7 @@ function boot() {
     hud.setVisible(true);
     moduleView.setSlotsVisible(true);
     loadLevel(lv);
-    if (demo && !lv.sandbox) {
+    if (demo && !lv.sandbox && !lv.storm) {
       // режим показа: готовая раскладка уровня, можно сразу пускать волну
       placeList(lv.demo ?? lv.solution);
       demoLayout = true;
@@ -225,9 +241,10 @@ function boot() {
     camera.position.set(-16, 7, 20);
     controls.target.set(-4, 0, 0);
     flyTo('side', demo ? 0.8 : 2.4, 2.5);
-    if (brief && !demo && !lv.sandbox) showBriefing();
+    if (brief && !demo && !lv.sandbox && !lv.storm) showBriefing();
+    else if (lv.storm) hud.comms('Солнечный шторм. Красный пунктир — поток, который пробьёт атмосферу: поставь модуль на его пути. Пробел — начать', 5200);
     else hud.toast(lv.sandbox ? 'Песочница: ставь модули и запускай волну' : `Миссия ${lv.id}: ${lv.name}${demo ? ' · раскладка готова, Пробел — волна' : ''}`, 2600);
-    try { history.replaceState(null, '', lv.sandbox ? '?sandbox' : `?level=${lv.id}`); } catch { /* file:// */ }
+    try { history.replaceState(null, '', lv.storm ? '?storm' : lv.sandbox ? '?sandbox' : `?level=${lv.id}`); } catch { /* file:// */ }
   }
 
   /** Брифинг прочитан: в бой. Обучающие подсказки — один раз. */
@@ -284,7 +301,7 @@ function boot() {
 
   function openLevels() {
     coach.stop();
-    menus.showMap({ list: LEVELS, stars: progress.stars, sci: progress.sci ?? {}, unlocked, focus: mode === 'play' && !level.sandbox ? level.id : nextOpenLevel().id });
+    menus.showMap({ list: LEVELS, stars: progress.stars, sci: progress.sci ?? {}, unlocked, focus: mode === 'play' && !level.sandbox && !level.storm ? level.id : nextOpenLevel().id });
   }
   function openPause() { if (mode === 'play') menus.showPause(level); }
   function openDossier() { returnTo = backFn(); menus.showDossier(planetDef.key); }
@@ -301,6 +318,7 @@ function boot() {
   function layoutChanged() {
     if (st.used === 0) demoLayout = false; // поле очищено — дальше решение своё
     field = buildField(planetDef, currentModules(), FIELD_UNITS);
+    if (storm && wave) wave.setLayout(st.layout); // шторм: новое поле действует сразу
     moduleView.setLayout(st.layout, st.selected, (id) => SLOT_BY_ID[id].pos);
     if (showLines) fieldLines.rebuild(field, currentModules(), planetDef.R, planetDef.patches);
     hud.setBudget(st, sign);
@@ -309,6 +327,7 @@ function boot() {
   }
 
   function restart() {
+    cancelCine();
     stopFollow(true);
     audio.mood('calm');
     if (mode === 'play') controls.autoRotate = false;
@@ -324,16 +343,142 @@ function boot() {
     planet.setAtmosphere(1);
     hud.hideResult();
     closeLab();
+    traces.show(mode === 'play' && showCompare ? lastTraces : null);
     layoutChanged();
     hud.setProgress(emptyScore(level), 0);
     flipTimes = [];
     hud.setTime(0, flipTimes);
     hud.hideAlert();
     hud.setLeverPulse(false);
+    if (level.storm) stormReset();
     syncToggles();
   }
 
+  // --- Солнечный шторм: волна за волной, урон атмосфере, очки за сияние, энергия модулей
+  function stormReset() {
+    storm = {
+      seed: demo ? 1 : 1 + Math.floor(Math.random() * 9973), n: 0, hp: 1, energy: STORM.energyMax, regen: STORM.regen,
+      score: 0, gap: 0, started: false, over: false, next: null, w: null, lastSurf: 0, lastOval: 0, waveDmg: 0, hitAcc: 0,
+    };
+    storm.next = stormWave(1, storm.seed);
+    beams.show(stormBeams(storm.next));
+    planet.setAtmosphere(1);
+    stormHud();
+  }
+  function stormHud() {
+    hud.setStorm({
+      n: storm.n, hp: storm.hp, energy: storm.energy, energyMax: STORM.energyMax, score: storm.score, best: progress.stormBest ?? 0,
+      used: st.used, mods: level.budget.modules, str: st.strengthUsed, strMax: level.budget.strength,
+      next: storm.over ? '' : wave ? `Волна ${storm.n}: ${storm.w.warn}` : `Волна ${storm.n + 1}: ${storm.next.warn}`, now: !!wave,
+      gap: storm.started && !wave ? Math.max(0, storm.gap) : 0, started: storm.started, low: storm.energy < STORM.cost.turn,
+    });
+  }
+  function stormLaunch() {
+    storm.n++;
+    const w = storm.next;
+    storm.w = w;
+    storm.regen = w.regen;
+    storm.lastSurf = 0; storm.lastOval = 0; storm.waveDmg = 0;
+    sim.reset();
+    particleView.clear();
+    particleView.setStormGroups(w.wave.groups.map((g) => !!g.danger));
+    wave = new WaveRun(stormLevel(w), st.layout, {
+      sim, sign: 1, seed: storm.seed * 1000 + storm.n,
+      onSpawn: (i) => particleView.track(i, sim),
+      onDeath: (tag, i) => { particleView.untrack(i); if (follow && follow.idx === i) follow.lost = Math.max(follow.lost, 0); },
+      onDeposit: (pole, lon, e) => { aurora.deposit(pole, lon, e); audio.ping(pole); },
+    });
+    storm.next = stormWave(storm.n + 1, storm.seed);
+    beams.show(stormBeams(w));
+    sun.flare();
+    audio.wave();
+    audio.mood(w.kind === 9 || w.kind === 8 ? 'storm' : 'calm');
+    hud.comms(`Волна ${storm.n}: ${w.title}. ${w.regen < STORM.regen ? 'Энергия восстанавливается медленно.' : ''}`, 2600);
+  }
+  function stormTick(dt) {
+    storm.energy = Math.min(STORM.energyMax, storm.energy + storm.regen * dt);
+    if (!wave) {
+      storm.gap -= dt;
+      if (storm.gap <= 0) stormLaunch();
+      return;
+    }
+    const sc = wave.score, T = sc.totalEnergy || 1;
+    if (sc.surface > storm.lastSurf) {
+      const d = ((sc.surface - storm.lastSurf) / T) * stormDamage(storm.n);
+      storm.lastSurf = sc.surface;
+      storm.hp -= d; storm.waveDmg += d; storm.hitAcc += d;
+    }
+    const ov = sc.north + sc.south;
+    if (ov > storm.lastOval) { storm.score += ((ov - storm.lastOval) / T) * stormPoints(storm.n); storm.lastOval = ov; }
+    // вспышка по краям не чаще нескольких раз в секунду: сила — по накопленному урону
+    if (storm.hitAcc > 0.004) { hud.hit(storm.hitAcc * 20); audio.tick(); storm.hitAcc = 0; }
+    planet.setAtmosphere(Math.max(0, storm.hp));
+    if (storm.hp <= 0) stormOver();
+  }
+  function stormWaveDone() {
+    const clean = storm.waveDmg < 0.02;
+    const bonus = Math.round(100 * storm.n * (clean ? 1 : 0.3));
+    storm.score += bonus;
+    storm.hp = Math.min(1, storm.hp + 0.04); // атмосфера понемногу восстанавливается
+    wave = null;
+    closeLab();
+    stopFollow(true);
+    storm.gap = STORM.gap;
+    beams.show(stormBeams(storm.next));
+    audio.mood('calm');
+    hud.comms(clean ? `Волна ${storm.n} отражена без потерь: +${bonus}` : `Волна ${storm.n} прошла: атмосфера −${Math.round(storm.waveDmg * 100)}%. +${bonus}`, 2400);
+    hud.alert(`Волна ${storm.n + 1} через ${STORM.gap} с · ${storm.next.title}`, storm.next.warn, STORM.gap * 1000, storm.next.kind >= 6 ? 'storm' : 'calm');
+  }
+  function stormOver() {
+    storm.over = true;
+    storm.hp = 0;
+    phase = 'done';
+    stopFollow(false);
+    const best = progress.stormBest ?? 0;
+    const newBest = storm.score > best;
+    if (newBest && !demo) { progress.stormBest = Math.round(storm.score); saveProgress(progress); }
+    beams.show(null);
+    hud.hideAlert();
+    audio.lose();
+    audio.mood('calm');
+    planet.setAtmosphere(0);
+    stormHud();
+    hud.showStormResult({
+      survived: storm.n - 1, score: storm.score, best, newBest,
+      explain: 'Магнитное поле Земли само заворачивает медленный ветер: радиус дуги r = m·v⊥ / (|q|·B) мал, частица уходит вдоль линий поля. У быстрых протонов и тяжёлых ядер гелия радиус больше Земли — их отводят модули. Поле, наведённое на поток, гнёт его так же, как в миссиях.',
+    });
+    syncToggles();
+  }
+
+  /** Кадр победы: полосы кино, интерфейс уходит, камера у сияния, крупный заголовок; потом карточка итога.
+   *  Пробел, Enter, Esc или клик — сразу к карточке. */
+  let cine = null;
+  function startCine(res, then) {
+    hud.cine(`Миссия выполнена · ${String(level.id).padStart(2, '0')}`, winTitle(level), res.stars);
+    audio.climax();
+    cine = { then, timer: setTimeout(endCine, demo ? 2600 : 3400) };
+  }
+  function endCine() {
+    if (!cine) return;
+    clearTimeout(cine.timer);
+    const then = cine.then;
+    cine = null;
+    hud.endCine();
+    then();
+  }
+  function cancelCine() { if (!cine) return; clearTimeout(cine.timer); cine = null; hud.endCine(); }
+
   function startWave() {
+    if (storm) {
+      if (storm.over) { restart(); return; }
+      if (storm.started) return;
+      storm.started = true;
+      storm.gap = 0.01;
+      phase = 'running';
+      hud.hideComms();
+      syncToggles();
+      return;
+    }
     if (phase === 'running') return;
     if (phase === 'done') restart();
     sim.reset();
@@ -348,8 +493,9 @@ function boot() {
     if (mode === 'play') { coach.event('hover'); coach.event('place'); coach.event('aim'); coach.event('wave'); }
     wave = new WaveRun(level, st.layout, {
       sim, sign,
-      onSpawn: (i) => particleView.track(i, sim),
+      onSpawn: (i) => { particleView.track(i, sim); traces.spawn(i, sim); },
       onDeath: (tag, i) => {
+        traces.death(i, sim);
         particleView.untrack(i);
         if (tag === 'sat') { const o = i * 3; satellites.hit(sim.pos[o], sim.pos[o + 1], sim.pos[o + 2]); note('sat', level.satellites?.length === 1 ? 'Попадание в зонд! Поток надо увести.' : 'Попадание в спутник!'); }
         if (tag === 'gate') {
@@ -360,6 +506,8 @@ function boot() {
       },
       onDeposit: (pole, lon, e) => { aurora.deposit(pole, lon, e); if (mode === 'play') audio.ping(pole); },
     });
+    traces.begin(wave.schedule.length);
+    traces.show(mode === 'play' && showCompare ? lastTraces : null);
     phase = 'running';
     moduleView.setSlotsDim(true); // ромбы слотов не спорят с частицами
     sun.flare();
@@ -375,6 +523,9 @@ function boot() {
     stopFollow(false);
     audio.mood('calm');
     const flips = wave.flipCount;
+    const tr = traces.finish();
+    if (tr && mode === 'play') lastTraces = tr;
+    traces.show(null); // в кадре победы линий нет; прошлая попытка появится при правке и следующей волне
     setSignQuiet(1); // каждая попытка начинается с обычного закона
     if (mode === 'title') { setTimeout(() => { if (mode === 'title') startWave(); }, 1500); return; }
     const res = evaluate(level, wave.score, st.layout, true);
@@ -407,7 +558,8 @@ function boot() {
       else res.sci = progress.blind ? 'peeked' : 'hint';
     } else { audio.lose(); if (wasFollowing) flyTo('side', 1.4, 0.6); }
     const idx = LEVELS.indexOf(level);
-    hud.showResult(res, idx >= 0 && idx < LEVELS.length - 1, BRIEFINGS[level.id]?.debrief);
+    const showCard = () => hud.showResult(res, idx >= 0 && idx < LEVELS.length - 1, BRIEFINGS[level.id]?.debrief);
+    if (res.win) startCine(res, showCard); else showCard();
     if (counts && res.win && level.id === 1) { progress.seen = { ...(progress.seen ?? {}), tutorial: true }; saveProgress(progress); }
     syncToggles();
   }
@@ -431,7 +583,16 @@ function boot() {
   }
 
   // --- правка раскладки
-  function editable() {
+  function editable(action = 'turn') {
+    if (storm) {
+      // шторм: модули меняются и во время волны, но каждое действие стоит энергии
+      if (storm.over) return false;
+      if (!storm.started) return true;
+      const c = STORM.cost[action] ?? 0;
+      if (storm.energy < c) { hud.toast(`Мало энергии: нужно ${c}, есть ${Math.floor(storm.energy)}`, 1400); hud.energyLow(); return false; }
+      storm.energy -= c;
+      return true;
+    }
     if (phase === 'running') { hud.toast('Во время волны модули не трогаем. R — заново.'); return false; }
     if (phase === 'done') restart();
     return true;
@@ -445,7 +606,7 @@ function boot() {
   }
   function setStrength(n) {
     const sel = st.selected ? st.find(st.selected) : null;
-    if (sel && !editable()) return;
+    if (sel && sel.strength !== n && !editable('strength')) return;
     if (sel && !st.setStrength(n)) { hud.toast('Не хватает бюджета силы'); return; }
     if (!sel) st.setStrength(n);
     audio.tick();
@@ -488,13 +649,25 @@ function boot() {
     hud.setBudget(st, sign);
   }
   function togglePredict() {
+    if (storm) { hud.toast('В шторме прогноза нет: смотри на пунктир потока и действуй'); return; }
     if (progress.blind) { hud.toast('Режим учёного: прогноз выключен. X — включить'); return; }
     showPredict = !showPredict;
     previewKey = '';
     updateGhost();
     syncToggles();
   }
-  function toggleSlow() { slow = !slow; syncToggles(); }
+  /** Сравнение с прошлой попыткой: тусклые линии — настоящие пути частиц последней волны. */
+  function toggleCompare() {
+    if (!lastTraces) { hud.toast('Сравнение появится после первой волны: запусти её пробелом'); return; }
+    showCompare = !showCompare;
+    traces.show(showCompare ? lastTraces : null);
+    syncToggles();
+    hud.toast(showCompare ? 'Тусклые линии — как летели частицы в прошлой попытке. Меняй поле и сравнивай' : 'Сравнение скрыто. B — вернуть', 2600);
+  }
+  function toggleSlow() {
+    if (storm) { hud.toast('В шторме время не замедляется'); return; }
+    slow = !slow; syncToggles();
+  }
   function toggleLines() {
     showLines = !showLines;
     fieldLines.group.visible = showLines;
@@ -502,19 +675,19 @@ function boot() {
     syncToggles();
   }
   function toggleMute() { menus.setMuteLabels(audio.toggleMute()); }
-  function syncToggles() { hud.setToggles({ predict: showPredict, slow, lines: showLines, running: phase === 'running', blind: !!progress.blind }); }
+  function syncToggles() { hud.setToggles({ predict: showPredict, slow, lines: showLines, running: phase === 'running', blind: !!progress.blind, compare: showCompare && !!lastTraces, canCompare: !!lastTraces }); }
 
   /** Призрак модуля под курсором и живой прогноз траекторий для него. */
   function updateGhost() {
     if (mode !== 'play') { moduleView.setGhost(null); predictView.show(null); return; }
-    const canGhost = hoverSlot && phase !== 'running' && st.canPlace(1);
+    const canGhost = hoverSlot && (phase !== 'running' || storm) && st.canPlace(1);
     let ghost = null;
     if (canGhost) {
       ghost = { ...st.draft, kind: st.allowE ? st.draft.kind : 'B', slot: hoverSlot, strength: Math.min(st.draft.strength, level.budget.strength - st.strengthUsed) };
       moduleView.setGhost(ghost, SLOT_BY_ID[hoverSlot].pos);
     } else moduleView.setGhost(null);
     // прогноз: при наведении на слот или модуль, либо если включён F
-    const wantPreview = !progress.blind && phase !== 'running' && (ghost || hoverModule || showPredict);
+    const wantPreview = !storm && !progress.blind && phase !== 'running' && (ghost || hoverModule || showPredict);
     const layout = ghost ? [...st.layout, ghost] : st.layout;
     const key = wantPreview ? JSON.stringify(layout) + sign : 'none';
     if (key === previewKey) return;
@@ -742,6 +915,7 @@ function boot() {
   }
   const canvas = renderer.domElement;
   canvas.addEventListener('pointermove', (e) => pick(e));
+  window.addEventListener('pointerdown', () => { if (cine) endCine(); }, true);
   canvas.addEventListener('pointerdown', (e) => { downAt = [e.clientX, e.clientY, e.button]; if (mode === 'play') controls.autoRotate = false; });
   canvas.addEventListener('pointerup', (e) => {
     if (!downAt || Math.hypot(e.clientX - downAt[0], e.clientY - downAt[1]) > 5) { downAt = null; return; }
@@ -759,8 +933,8 @@ function boot() {
         st.selected = hoverModule; st.draft.axis = m.axis; st.draft.strength = m.strength;
         layoutChanged();
       } else if (hoverSlot) {
-        if (!editable()) return;
         if (!st.canPlace(1)) { hud.toast(`Бюджет: не больше ${level.budget.modules} мод. и силы ${level.budget.strength}`); return; }
+        if (!editable('place')) return;
         st.place(hoverSlot);
         audio.place();
         coach.event('place');
@@ -769,7 +943,7 @@ function boot() {
         layoutChanged();
       } else if (st.selected) { st.selected = null; layoutChanged(); }
     } else if (button === 2 && (hoverModule || (hoverSlot && st.occupied(hoverSlot)))) {
-      if (!editable()) return;
+      if (!editable('remove')) return;
       let key = hoverModule;
       if (!key) { const m = st.layout.find((x) => x.slot === hoverSlot); key = keyOf(m.slot, m.kind ?? 'B'); }
       st.remove(key);
@@ -801,6 +975,7 @@ function boot() {
     const k = e.code;
     if (k === 'KeyM') { toggleMute(); return; }
     if (k === 'Backquote') { quality.toggleOverlay(); return; }
+    if (cine && (k === 'Space' || k === 'Enter' || k === 'NumpadEnter' || k === 'Escape')) { e.preventDefault(); endCine(); return; }
     if (k === 'Escape') {
       if (follow) stopFollow(true);
       else if (lab.open) closeLab();
@@ -836,8 +1011,9 @@ function boot() {
     else if (k === 'KeyV') startFollow();
     else if (k === 'KeyU') toggleClean();
     else if (k === 'KeyX') toggleBlind();
+    else if (k === 'KeyB') toggleCompare();
     else if (k === 'KeyC') flyTo(presetOrder[(presetIdx + 1) % presetOrder.length]);
-    else if ((k === 'Delete' || k === 'Backspace') && st.selected) { if (editable()) { st.remove(st.selected); audio.remove(); layoutChanged(); } }
+    else if ((k === 'Delete' || k === 'Backspace') && st.selected) { if (editable('remove')) { st.remove(st.selected); audio.remove(); layoutChanged(); } }
   });
 
   /** На заставке сцена сдвинута вправо, слева — меню. */
@@ -897,18 +1073,21 @@ function boot() {
     const paused = mode === 'play' && menus.anyOpen;
     let sampled = false;
     if (phase === 'running' && wave && !paused) {
-      const scale = follow ? 0.3 : lab.open ? 0.12 : slow ? 0.2 : 1;
+      const scale = storm ? 1 : follow ? 0.3 : lab.open ? 0.12 : slow ? 0.2 : 1;
       acc += dt * scale;
       let n = 0;
       while (acc >= PHYS_DT && n < 6) {
         wave.step(); acc -= PHYS_DT; n++; simSteps++;
+        if (simSteps % 3 === 0) traces.sample(sim);
         if (simSteps % 2 === 0) sampled = true;
       }
       if (n === 6) acc = 0;
       announceStorm();
       runComms();
-      if (wave.finished) finishWave();
+      if (wave.finished) { if (storm) stormWaveDone(); else finishWave(); }
     }
+    if (storm && storm.started && !storm.over && mode === 'play' && !paused) stormTick(dt);
+    beams.update(t);
     particleView.update(sim, sampled);
     updateLab();
     if (coach.active) { coach.hide(menus.anyOpen || hud.resultOpen); coach.place(); }
@@ -927,11 +1106,12 @@ function boot() {
     audio.update(phase === 'running' && mode === 'play' && !paused ? sim.count : 0, slow || lab.open);
 
     uiTimer -= dt;
+    if (uiTimer <= 0 && storm && mode === 'play') stormHud();
     if (uiTimer <= 0 && wave && mode === 'play') {
       uiTimer = 0.1;
       hud.setProgress(wave.score, sim.count);
       const g = level.goal;
-      if (!level.sandbox && (g.type === 'aurora' || g.type === 'split') && !auroraLit && evaluate(level, wave.score, st.layout, false).value >= g.target) {
+      if (!level.sandbox && !level.storm && (g.type === 'aurora' || g.type === 'split') && !auroraLit && evaluate(level, wave.score, st.layout, false).value >= g.target) {
         auroraLit = true;
         audio.aurora();
         note('aurora', g.parts ? 'Северный овал горит. Теперь — буря.' : 'Есть сияние! Овал набрал цель.');
@@ -984,15 +1164,17 @@ function boot() {
       for (let i = 0; i < sim.capacity; i++) if (sim.alive[i]) { const o = i * 3; const v = new THREE.Vector3(sim.pos[o], sim.pos[o + 1], sim.pos[o + 2]).project(camera); const d = v.x * v.x + v.y * v.y; if (d < bd) { bd = d; best = [((v.x + 1) / 2) * innerWidth, ((1 - v.y) / 2) * innerHeight]; } }
       return best;
     },
-    advance(sec) { for (let k = 0; k < sec / PHYS_DT && wave && !wave.finished; k++) { wave.step(); particleView.update(sim, k % 2 === 0); } },
+    advance(sec) { for (let k = 0; k < sec / PHYS_DT && wave && !wave.finished; k++) { wave.step(); if (k % 3 === 0) traces.sample(sim); particleView.update(sim, k % 2 === 0); } },
     cam(p, tg) { fly = null; camera.position.set(...p); controls.target.set(...tg); },
     place(list) { placeList(list); layoutChanged(); },
     flipSign, toggleKind, get sign() { return sign; }, get quality() { return quality.level; }, get fps() { return quality.fps; }, get demo() { return demo; }, toggleDemo,
-    startLevel: (id, brief = false) => startLevel(id === 'sandbox' ? SANDBOX : LEVEL_BY_ID[id], { brief }),
+    startLevel: (id, brief = false) => startLevel(id === 'sandbox' ? SANDBOX : id === 'storm' ? STORM_LEVEL : LEVEL_BY_ID[id], { brief }),
+    get storm() { return storm; },
     beginMission, openLevels, get menu() { return ['title', 'map', 'brief', 'pause', 'dossier', 'help', 'settings', 'credits'].find((n) => menus.is(n)) ?? null; },
     get coach() { return coach.step; },
     get audioState() { return audio.state; },
     get phase() { return phase; }, get st() { return st; }, get wave() { return wave; }, get mode() { return mode; },
+    get cine() { return !!cine; }, skipCine: () => endCine(),
     startWave, restart, layoutChanged, togglePredict, toggleLines, flyTo, showTitle,
   };
 
@@ -1004,7 +1186,8 @@ function boot() {
     station = getModel('station');
     if (station) { station.scale.setScalar(1.15); station.position.set(1.2, 2.3, 0.9); station.rotation.x = 0.35; scene.add(station); }
   }).finally(() => {
-    if (params.has('sandbox')) startLevel(SANDBOX, { brief: false });
+    if (params.has('storm')) startLevel(STORM_LEVEL, { brief: false });
+    else if (params.has('sandbox')) startLevel(SANDBOX, { brief: false });
     else if (LEVEL_BY_ID[+params.get('level')]) startLevel(LEVEL_BY_ID[+params.get('level')]);
     else showTitle();
     requestAnimationFrame(frame);
@@ -1012,7 +1195,7 @@ function boot() {
     setTimeout(() => renderPlanetThumbs(PLANETS).then((t) => menus.setThumbs(t)).catch(() => { /* останутся CSS-сферы */ }), 900);
   });
   // заставка со счётчиком закрывает первый кадр; при прямом входе в уровень её нет
-  if (!params.has('sandbox') && !LEVEL_BY_ID[+params.get('level')]) runIntro(ready).then(() => menus.replay());
+  if (!params.has('sandbox') && !params.has('storm') && !LEVEL_BY_ID[+params.get('level')]) runIntro(ready).then(() => menus.replay());
 }
 
 boot();

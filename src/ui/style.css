@@ -521,3 +521,47 @@ button.primary:not(.mi):hover::after, .launch:hover::after { transform: translat
 .dot.locked { opacity: 0.45; }
 .dot.sel { color: #fff; border-color: var(--a2); box-shadow: 0 0 0 3px rgba(60, 224, 255, 0.18), 0 0 18px rgba(60, 224, 255, 0.5); }
 @media (max-height: 760px) { .sl-info { min-height: 130px; } .sl-info p { margin-bottom: 6px; } .sl-go { margin-top: 8px; } .sl-dots { margin-top: 10px; } }
+
+/* Сравнение с прошлой попыткой */
+.dock .tg.off { opacity: 0.45; }
+.r-cmp { margin: -4px 0 8px; color: var(--mute); font: 11.5px/1.4 var(--mono); text-align: center; }
+.r-cmp kbd { font-size: 10px; }
+.r-stats .d { display: block; margin-top: 3px; font: normal 11px/1.3 var(--mono); letter-spacing: 0; text-transform: none; }
+.r-stats .d.up { color: #7dffb0; } .r-stats .d.down { color: #ff8a8a; } .r-stats .d.same { color: var(--mute); }
+
+/* Кадр победы */
+#ui.cine-on .hud-el, #ui.cine-on .demo-badge, #ui.cine-on .coach-ring, #ui.cine-on .coach { opacity: 0 !important; pointer-events: none; transition: opacity 0.6s ease; }
+.cine { position: absolute; inset: 0; pointer-events: none; z-index: 30; }
+.cine-bar { position: absolute; left: 0; right: 0; height: 0; background: #000; transition: height 0.9s var(--ease); }
+.cine-bar.top { top: 0; } .cine-bar.bottom { bottom: 0; }
+.cine.go .cine-bar { height: calc(9 * var(--vh)); }
+.cine-title { position: absolute; left: 0; right: 0; top: calc(13 * var(--vh)); text-align: center; opacity: 0; transform: translateY(10px); }
+.cine.go .cine-title { animation: cineIn 1.1s 0.45s var(--ease) forwards; }
+.cine-eyebrow { font: 12px var(--mono); letter-spacing: 0.4em; text-transform: uppercase; color: #bfe9ff; text-shadow: 0 0 18px rgba(60, 224, 255, 0.7); }
+.cine-h { margin-top: 10px; font-size: 58px; font-weight: 200; letter-spacing: 0.02em; background: var(--grad); -webkit-background-clip: text; background-clip: text; color: transparent; filter: drop-shadow(0 0 26px rgba(80, 255, 170, 0.45)); }
+.cine-stars { margin-top: 8px; display: flex; justify-content: center; gap: 16px; font-size: 30px; }
+.cine-stars b { color: rgba(255, 255, 255, 0.16); opacity: 0; transform: scale(0.4); }
+.cine.go .cine-stars b { animation: cineStar 0.5s calc(1.1s + var(--i) * 0.22s) cubic-bezier(.2, 1.6, .4, 1) forwards; }
+.cine-stars b.on { color: #ffd76a; text-shadow: 0 0 22px rgba(255, 200, 80, 0.8); }
+.cine-skip { margin-top: 14px; font: 11px var(--mono); color: rgba(200, 220, 255, 0.45); opacity: 0; animation: cineIn 0.6s 1.6s forwards; }
+@keyframes cineIn { to { opacity: 1; transform: none; } }
+@keyframes cineStar { to { opacity: 1; transform: none; } }
+
+/* Солнечный шторм */
+.hud-goal:not(.storm-mode) .storm-box { display: none; }
+.hud-goal.storm-mode > .eyebrow, .hud-goal.storm-mode > .bars, .hud-goal.storm-mode > .stats { display: none; }
+.storm-box .sb-head { display: flex; justify-content: space-between; color: #ffc27a; }
+.storm-box .sb-head b { color: #fff; font-weight: 500; letter-spacing: 0.12em; }
+.storm-box .sb-row { display: flex; justify-content: space-between; margin: 10px 0 5px; font-size: 13px; color: var(--ink2); }
+.storm-box .sb-row b { font: 500 13px var(--mono); color: #fff; }
+.storm-box .sb-hp-m .fill { background: linear-gradient(90deg, #3ce0ff, #7dffb0); }
+.storm-box .sb-hp-m .fill.bad { background: linear-gradient(90deg, #ff5f6d, #ffb35c); }
+.storm-box .sb-en-m .fill { background: linear-gradient(90deg, #b58cff, #3ce0ff); transition: width 0.15s linear; }
+.storm-box .sb-en-m.blink { animation: enBlink 0.5s ease 2; }
+@keyframes enBlink { 50% { box-shadow: 0 0 0 2px rgba(255, 95, 109, 0.9), 0 0 18px rgba(255, 95, 109, 0.6); } }
+.storm-box .stats { margin-top: 12px; }
+.storm-box .sb-next { margin-top: 10px; padding-top: 8px; border-top: 1px solid var(--line); font-size: 12px; line-height: 1.4; color: var(--ink2); min-height: 1.4em; }
+.storm-box .sb-next span { display: block; font: 10px var(--mono); letter-spacing: 0.15em; text-transform: uppercase; color: #ffc27a; margin-bottom: 2px; }
+.hit-flash { position: absolute; inset: 0; pointer-events: none; z-index: 5; opacity: 0; box-shadow: inset 0 0 120px 30px rgba(255, 40, 60, 0.55); }
+.hit-flash.go { animation: hitFlash 0.6s ease-out; }
+@keyframes hitFlash { 0% { opacity: var(--k, 0.6); } 100% { opacity: 0; } }

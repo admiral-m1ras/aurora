@@ -42,10 +42,11 @@ export function createMenus(root, actions) {
       <nav class="menu-list">
         ${mi('continue', '01', 'Начать миссию', '', 'primary')}
         ${mi('levels', '02', 'Карта миссий', '10 миссий · от Земли до Нептуна')}
-        ${mi('sandbox', '03', 'Песочница', 'без цели, все частицы и модули')}
-        ${mi('help', '04', 'Как играть', 'правила, частицы, клавиши')}
-        ${mi('settings', '05', 'Настройки', 'звук, графика, прогресс')}
-        ${mi('credits', '06', 'Авторы', 'и лицензии')}
+        ${mi('storm', '03', 'Солнечный шторм', 'волна за волной · защити атмосферу Земли')}
+        ${mi('sandbox', '04', 'Песочница', 'без цели, все частицы и модули')}
+        ${mi('help', '05', 'Как играть', 'правила, частицы, клавиши')}
+        ${mi('settings', '06', 'Настройки', 'звук, графика, прогресс')}
+        ${mi('credits', '07', 'Авторы', 'и лицензии')}
       </nav></div>
     <footer class="title-foot"><span><kbd>Enter</kbd> начать</span><span><kbd>D</kbd> режим показа</span><span><kbd>H</kbd> помощь</span>
       <div class="ticker" aria-hidden="true"><div class="tk-track">${[0, 1].map(() => `<span>${TICKER.map((t) => `<em>${t}</em>`).join('<i>✦</i>')}<i>✦</i></span>`).join('')}</div></div><span class="tf-live"><i></i>вживую: первая миссия на фоне</span></footer></div>`);
@@ -265,9 +266,9 @@ export function createMenus(root, actions) {
       only(brief);
     },
     showPause(lv) {
-      pause.querySelector('.p-eyebrow').textContent = lv.sandbox ? 'Пауза · песочница' : `Пауза · миссия ${pad(lv.id)}`;
+      pause.querySelector('.p-eyebrow').textContent = lv.storm ? 'Пауза · солнечный шторм' : lv.sandbox ? 'Пауза · песочница' : `Пауза · миссия ${pad(lv.id)}`;
       pause.querySelector('.p-title').textContent = lv.name;
-      pause.querySelector('[data-m=briefAgain]').classList.toggle('hidden', !!lv.sandbox);
+      pause.querySelector('[data-m=briefAgain]').classList.toggle('hidden', !!(lv.sandbox || lv.storm));
       only(pause);
     },
     showDossier(planetKey) {
