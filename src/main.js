@@ -6,7 +6,7 @@ import { LEVELS, LEVEL_BY_ID, SANDBOX } from './game/levels.js';
 import { PLANETS } from './game/planets.js';
 import { WaveRun, evaluate, PHYS_DT, FIELD_UNITS, OVAL_LAT, emptyScore, selectorValues, partValues, levelColliders } from './game/wave.js';
 import { LevelState, loadProgress, saveProgress, keyOf } from './game/state.js';
-import { SLOT_BY_ID, modulesFromLayout, slotNear } from './game/slots.js';
+import { SLOT_BY_ID, modulesFromLayout, slotNear, slotShift } from './game/slots.js';
 import { TUNING } from './game/config.js';
 import { measure } from './game/lab.js';
 import { buildField, magLatitude } from './physics/fields.js';
@@ -114,6 +114,7 @@ function boot() {
   let hoverSlot = null, hoverModule = null, previewKey = '';
   let acc = 0, simSteps = 0, auroraLit = false;
   let labUid = 0, labIdx = -1;
+  let undoStack = []; // снимки раскладки для отмены (Z)
   let leverCd = 0, announced = new Set(), flipTimes = [], commsIdx = 0, waveNotes = new Set();
   let returnTo = null; // куда вернуться из помощи, досье, настроек
   const params = new URLSearchParams(location.search);
@@ -187,6 +188,7 @@ function boot() {
   // --- уровни
   function loadLevel(lv) {
     peeked = false;
+    undoStack = [];
     demoLayout = false;
     lastWin = false;
     storm = null;
@@ -685,22 +687,55 @@ function boot() {
   }
 
   // --- правка раскладки
-  function editable(action = 'turn') {
+  /** Можно ли сейчас править раскладку. Энергию шторма не списывает: см. charge(). */
+  function canEdit(action = 'turn') {
     if (storm) {
       // шторм: модули меняются и во время волны, но каждое действие стоит энергии
       if (storm.over) return false;
       if (!storm.started) return true;
       const c = STORM.cost[action] ?? 0;
       if (storm.energy < c) { hud.toast(`Мало энергии: нужно ${c}, есть ${Math.floor(storm.energy)}`, 1400); hud.energyLow(); return false; }
-      storm.energy -= c;
       return true;
     }
     if (phase === 'running') { hud.toast('Во время волны модули не трогаем. R — заново.'); return false; }
     if (phase === 'done') restart();
     return true;
   }
+  /** Списать энергию шторма — только за действие, которое действительно выполнено. */
+  function charge(action = 'turn') {
+    if (storm && storm.started && !storm.over) storm.energy = Math.max(0, storm.energy - (STORM.cost[action] ?? 0));
+  }
+  /** Для действий, которые не могут сорваться (поворот, удаление): проверка и списание сразу. */
+  function editable(action = 'turn') { if (!canEdit(action)) return false; charge(action); return true; }
+  // отмена (Z): снимки раскладки до каждой правки
+  function remember() { undoStack.push(JSON.stringify(st.layout)); if (undoStack.length > 40) undoStack.shift(); }
+  function undo() {
+    if (!undoStack.length) { hud.toast('Отменять нечего'); return; }
+    if (storm && storm.started) { hud.toast('В шторме отмены нет — действуй'); return; }
+    if (!canEdit()) return;
+    st.layout = JSON.parse(undoStack.pop());
+    st.selected = null;
+    audio.remove();
+    hud.toast('Отменено · Z — ещё шаг назад', 1400);
+    layoutChanged();
+  }
+  /** Сдвиг выбранного модуля стрелками: 1°, с Shift — 5°. */
+  function nudge(dLat, dLon) {
+    const m = st.find(st.selected);
+    if (!m) { hud.toast('Выбери модуль кликом, потом двигай стрелками'); return; }
+    if (!canEdit('nudge')) return;
+    const id = slotShift(m.slot, dLat, dLon);
+    const before = JSON.stringify(st.layout);
+    if (!st.move(st.selected, id)) { hud.toast('Здесь уже стоит такой модуль'); return; }
+    undoStack.push(before);
+    charge('nudge');
+    audio.tick();
+    coach.event('aim');
+    layoutChanged();
+  }
   function rotate(step) {
     if (st.selected && !editable()) return;
+    if (st.selected) remember();
     st.rotate(step);
     audio.tick();
     coach.event('aim');
@@ -708,8 +743,12 @@ function boot() {
   }
   function setStrength(n) {
     const sel = st.selected ? st.find(st.selected) : null;
-    if (sel && sel.strength !== n && !editable('strength')) return;
-    if (sel && !st.setStrength(n)) { hud.toast('Не хватает бюджета силы'); return; }
+    const change = sel && sel.strength !== n;
+    if (change && !canEdit('strength')) return;
+    const before = JSON.stringify(st.layout);
+    const was = sel?.strength;
+    if (sel && (!st.setStrength(n) || sel.strength === was)) { hud.toast(`Не хватает бюджета силы: свободно ${st.level.budget.strength - st.strengthUsed}`); return; } // энергию за неудачу не берём
+    if (change) { undoStack.push(before); charge('strength'); }
     if (!sel) st.setStrength(n);
     audio.tick();
     layoutChanged();
@@ -1040,8 +1079,11 @@ function boot() {
         layoutChanged();
       } else if (hoverSlot) {
         if (!st.canPlace(1)) { hud.toast(`Бюджет: не больше ${level.budget.modules} мод. и силы ${level.budget.strength}`); return; }
-        if (!editable('place')) return;
-        st.place(hoverSlot);
+        if (!canEdit('place')) return;
+        const before = JSON.stringify(st.layout);
+        if (!st.place(hoverSlot)) return;
+        undoStack.push(before);
+        charge('place');
         audio.place();
         coach.event('place');
         hoverModule = st.selected; hoverSlot = null;
@@ -1050,6 +1092,7 @@ function boot() {
       } else if (st.selected) { st.selected = null; layoutChanged(); }
     } else if (button === 2 && (hoverModule || (hoverSlot && st.occupied(hoverSlot)))) {
       if (!editable('remove')) return;
+      remember();
       let key = hoverModule;
       if (!key) { const m = st.layout.find((x) => x.slot === hoverSlot); key = keyOf(m.slot, m.kind ?? 'B'); }
       st.remove(key);
@@ -1068,6 +1111,7 @@ function boot() {
     if (!hoverModule && !fromSlot) return;
     drag = { key: hoverModule, fromSlot, x: e.clientX, y: e.clientY, started: false, lastApply: 0, lastTick: 0, pending: false,
       blocked: phase === 'running' && !storm };
+    if (!drag.blocked) { try { canvas.setPointerCapture(e.pointerId); } catch { /* нет захвата — хватит window */ } }
     if (!drag.blocked) controls.enabled = false; // камера не крутится, пока держим модуль (во время волны — крутится)
   }, { capture: true });
   function applyDrag() { drag.pending = false; drag.lastApply = performance.now(); layoutChanged(); }
@@ -1077,14 +1121,19 @@ function boot() {
       if (Math.hypot(e.clientX - drag.x, e.clientY - drag.y) < 5) return;
       if (drag.blocked) { if (!waveNotes.has('drag')) { waveNotes.add('drag'); hud.toast('Во время волны модули не трогаем. R — заново, потом двигай.', 2200); } endDrag(); return; }
       if (drag.fromSlot) {
-        if (!editable('place')) { endDrag(); return; }
-        st.place(drag.fromSlot);
+        if (!canEdit('place')) { endDrag(); return; }
+        const before = JSON.stringify(st.layout);
+        if (!st.place(drag.fromSlot)) { endDrag(); return; }
+        undoStack.push(before);
+        charge('place');
+        drag.charged = true; // перенос сразу после постановки — бесплатно
         drag.key = st.selected;
         audio.place();
         coach.event('place');
         layoutChanged();
-      } else if (!editable('move')) { endDrag(); return; }
+      } else if (!canEdit('move')) { endDrag(); return; }
       if (!st.find(drag.key)) { endDrag(); return; }
+      drag.before = JSON.stringify(st.layout);
       drag.started = true;
       drag.shell = SLOT_BY_ID[st.find(drag.key).slot].shell;
       st.selected = drag.key;
@@ -1100,8 +1149,10 @@ function boot() {
     // курсор над сферой — точка на её лицевой стороне; за краем — ближайшая точка обода
     const p = raycaster.ray.intersectSphere(dragSphere, dragHit) ?? raycaster.ray.closestPointToPoint(dragSphere.center, dragHit);
     const m = st.find(drag.key);
-    const id = slotNear(drag.shell, p.toArray(), st.layout.filter((x) => x !== m).map((x) => x.slot));
+    // Shift — точно, без привязки к узлам и соседям
+    const id = slotNear(drag.shell, p.toArray(), st.layout.filter((x) => x !== m).map((x) => x.slot), e.shiftKey ? 0 : 2, e.shiftKey ? 0 : 5);
     if (id !== m.slot && st.move(drag.key, id)) {
+      if (!drag.charged) { drag.charged = true; charge('move'); undoStack.push(drag.before); } // энергия — только если модуль сдвинулся
       drag.key = keyOf(id, m.kind ?? 'B');
       drag.pending = true;
       const now = performance.now();
@@ -1122,10 +1173,11 @@ function boot() {
       audio.place();
       coach.event('aim');
       const s = SLOT_BY_ID[st.find(d.key)?.slot];
-      if (s) hud.toast(`Модуль перенесён: шир. ${s.lat > 0 ? '+' : ''}${s.lat}°, долг. ${s.lon}°`, 1600);
+      if (s) hud.toast(`Модуль: шир. ${s.lat > 0 ? '+' : ''}${s.lat}°, долг. ${s.lon}° · Shift — точно · стрелки — по 1° · Z — отмена`, 2400);
     }
   }
   window.addEventListener('pointerup', endDrag, true);
+  window.addEventListener('pointercancel', endDrag, true);
   window.addEventListener('blur', endDrag);
 
   canvas.addEventListener('contextmenu', (e) => e.preventDefault());
@@ -1135,6 +1187,7 @@ function boot() {
     e.stopImmediatePropagation();
     if (hoverModule) {
       if (!editable()) return;
+      remember();
       st.selected = hoverModule;
     }
     st.rotate(e.deltaY > 0 ? 1 : -1);
@@ -1183,7 +1236,13 @@ function boot() {
     else if (k === 'KeyF') togglePredict();
     else if (k === 'KeyP') toggleSlow();
     else if (k === 'KeyT') toggleLines();
-    else if (k === 'KeyR') { if (e.shiftKey) st.clear(); restart(); }
+    else if (k === 'KeyR') { if (e.shiftKey) { remember(); st.clear(); } restart(); }
+    else if (k === 'KeyZ') undo();
+    else if (k === 'ArrowUp' || k === 'ArrowDown' || k === 'ArrowLeft' || k === 'ArrowRight') {
+      e.preventDefault();
+      const d = e.shiftKey ? 5 : 1;
+      nudge(k === 'ArrowUp' ? d : k === 'ArrowDown' ? -d : 0, k === 'ArrowRight' ? d : k === 'ArrowLeft' ? -d : 0);
+    }
     else if (k === 'KeyG') toggleKind();
     else if (k === 'KeyL') flipSign();
     else if (k === 'BracketRight' && demo) jumpLevel(1);
@@ -1196,7 +1255,7 @@ function boot() {
     else if (k === 'KeyX') toggleBlind();
     else if (k === 'KeyB') toggleCompare();
     else if (k === 'KeyC') flyTo(presetOrder[(presetIdx + 1) % presetOrder.length]);
-    else if ((k === 'Delete' || k === 'Backspace') && st.selected) { if (editable('remove')) { st.remove(st.selected); audio.remove(); layoutChanged(); } }
+    else if ((k === 'Delete' || k === 'Backspace') && st.selected) { if (editable('remove')) { remember(); st.remove(st.selected); audio.remove(); layoutChanged(); } }
   });
 
   /** На заставке сцена сдвинута вправо, слева — меню. */

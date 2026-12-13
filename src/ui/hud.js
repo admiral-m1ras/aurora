@@ -4,6 +4,7 @@ import { AXES } from '../physics/fields.js';
 import { selectorValues, partValues, emptyScore } from '../game/wave.js';
 import { PLANETS } from '../game/planets.js';
 import { LEVELS } from '../game/levels.js';
+import { SLOT_BY_ID } from '../game/slots.js';
 
 const h = (html) => { const t = document.createElement('template'); t.innerHTML = html.trim(); return t.content.firstElementChild; };
 const pct = (x) => `${Math.round(x * 100)}%`;
@@ -131,9 +132,10 @@ export function createHud(root, actions) {
     <div class="seg t-kind-row"><button data-k="B" title="Магнитный модуль (G)">B · магнитный</button><button data-k="E" title="Электрический модуль (G)">E · электрический</button></div>
     <div class="t-axis"></div>
     <div class="t-effect"></div>
+    <div class="t-pos hidden"></div>
     <div class="t-row"><span class="t-lab">Поле</span><button class="sq" data-a="rotL" title="Повернуть (Q)">⟲</button><button class="sq" data-a="rotR" title="Повернуть (E)">⟳</button><span class="t-note">Q / E · колесо</span></div>
     <div class="t-row"><span class="t-lab">Сила</span><button class="sq" data-s="1">1</button><button class="sq" data-s="2">2</button><button class="sq" data-s="3">3</button></div>
-    <div class="t-note">ЛКМ по слоту — поставить · тяни модуль — двигать куда угодно · ПКМ — убрать · клик по частице — лаборатория</div></div>`);
+    <div class="t-note">ЛКМ по слоту — поставить · тяни модуль — двигать (Shift — точно) · стрелки — по 1° · Z — отмена · ПКМ — убрать</div></div>`);
   const dock = h(`<div class="dock">
     <button class="launch" data-a="wave">${ICONS.play}<span>Пуск волны</span><kbd>Пробел</kbd></button>
     <div class="dock-sep"></div>
@@ -276,6 +278,11 @@ export function createHud(root, actions) {
       tool.querySelector('.t-title').textContent = `${sel ? 'Выбранный' : 'Новый'} модуль · ${kind === 'E' ? 'электрический' : 'магнитный'}`;
       tool.querySelector('.t-axis').innerHTML = `<b class="k-${kind}">${kind}</b> ${ax.name} <span>${ax.hint}</span> <em>сила ${cur.strength}</em>`;
       tool.querySelector('.t-effect').textContent = effectText(kind, cur.axis, sign);
+      // место выбранного модуля: широта и долгота на орбите — видно, куда именно его сдвинули
+      const pos = tool.querySelector('.t-pos');
+      const sl = sel ? SLOT_BY_ID[sel.slot] : null;
+      pos.classList.toggle('hidden', !sl);
+      if (sl) pos.innerHTML = `<span>Место</span> шир. <b>${sl.lat > 0 ? '+' : ''}${sl.lat}°</b> · долг. <b>${sl.lon}°</b> · ${sl.shell ? 'дальняя' : 'ближняя'} орбита${sl.free ? '' : ' · узел'}`;
       tool.querySelectorAll('[data-k]').forEach((x) => x.classList.toggle('on', x.dataset.k === kind));
       tool.querySelectorAll('[data-s]').forEach((x) => x.classList.toggle('on', +x.dataset.s === cur.strength));
     },

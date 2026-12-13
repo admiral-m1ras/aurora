@@ -755,3 +755,8 @@ button.primary:not(.mi):hover::after, .launch:hover::after { transform: translat
 .brief-screen.tighter .b-new p { font-size: 13px; line-height: 1.4; }
 .brief-screen.tighter .b-new-grid { grid-template-columns: 1fr 200px; gap: 12px; }
 .brief-screen.tighter .b-stars { margin: 0; }
+
+/* место выбранного модуля на орбите */
+.t-pos { margin: 4px 0 2px; font: 11.5px/1.4 var(--mono); color: var(--ink2); }
+.t-pos span { font-size: 9.5px; letter-spacing: 0.18em; text-transform: uppercase; color: var(--mute); margin-right: 6px; }
+.t-pos b { color: #fff; font-weight: 500; font-variant-numeric: tabular-nums; }
