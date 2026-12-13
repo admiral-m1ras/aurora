@@ -99,6 +99,8 @@ function boot() {
   let wave = null, field = null, phase = 'edit';
   let showPredict = false, slow = false, showLines = false, sign = 1;
   let peeked = false; // на этой миссии уже видели прогноз траекторий
+  let demoLayout = false; // на поле готовая раскладка из режима показа: результат в прогресс не идёт
+  let lastWin = false; // последняя волна выиграна: только тогда Enter ведёт к следующей миссии
   let hoverSlot = null, hoverModule = null, previewKey = '';
   let acc = 0, simSteps = 0, auroraLit = false;
   let labUid = 0, labIdx = -1;
@@ -173,6 +175,8 @@ function boot() {
   // --- уровни
   function loadLevel(lv) {
     peeked = false;
+    demoLayout = false;
+    lastWin = false;
     level = lv;
     st = new LevelState(lv);
     const def = PLANETS[lv.planet];
@@ -213,6 +217,7 @@ function boot() {
     if (demo && !lv.sandbox) {
       // режим показа: готовая раскладка уровня, можно сразу пускать волну
       placeList(lv.demo ?? lv.solution);
+      demoLayout = true;
       st.selected = null;
       layoutChanged();
     }
@@ -238,7 +243,7 @@ function boot() {
         { id: 'place', until: 'place', anchor: slotAt('s60_0'), text: '<b>Клик</b> — поставить модуль сюда.' },
         { id: 'aim', until: 'aim', manual: true, anchor: slotAt('s60_0'), text: 'Пунктир должен упереться в <b style="color:var(--a1)">зелёное кольцо</b> — северный овал. <kbd>Q</kbd> / <kbd>E</kbd> или колесо мыши поворачивают поле, <kbd>1</kbd> <kbd>2</kbd> <kbd>3</kbd> — сила.' },
         { id: 'wave', until: 'wave', anchor: rectAt('wave'), below: true, text: 'Готово? <kbd>Пробел</kbd> — пустить волну. Модули во время волны не трогаем, <kbd>R</kbd> — начать заново.' },
-        { id: 'watch', until: 'end', anchor: null, text: 'Смотри, как поле закручивает протоны. <b>Клик по частице</b> откроет лабораторию: там считается радиус дуги r = m·v / (|q|·B).' },
+        { id: 'watch', until: 'end', anchor: null, text: 'Смотри, как поле закручивает протоны. <b>Клик по частице</b> откроет лабораторию: там считается радиус дуги r = m·v⊥ / (|q|·B).' },
       ]);
     } else if (level.id === 6 && !seen.e) {
       seen.e = true;
@@ -294,6 +299,7 @@ function boot() {
   }
 
   function layoutChanged() {
+    if (st.used === 0) demoLayout = false; // поле очищено — дальше решение своё
     field = buildField(planetDef, currentModules(), FIELD_UNITS);
     moduleView.setLayout(st.layout, st.selected, (id) => SLOT_BY_ID[id].pos);
     if (showLines) fieldLines.rebuild(field, currentModules(), planetDef.R, planetDef.patches);
@@ -372,6 +378,8 @@ function boot() {
     setSignQuiet(1); // каждая попытка начинается с обычного закона
     if (mode === 'title') { setTimeout(() => { if (mode === 'title') startWave(); }, 1500); return; }
     const res = evaluate(level, wave.score, st.layout, true);
+    lastWin = !!res.win;
+    const counts = !demo && !demoLayout; // готовую раскладку показа (даже после выхода из показа) не засчитываем
     res.flips = flips;
     res.used = st.used;
     coach.event('end');
@@ -391,15 +399,16 @@ function boot() {
       victoryShot();
       const prev = progress.stars[level.id] ?? 0;
       // в режиме показа раскладки готовые: звёзды и обучение в обычный прогресс не пишем
-      if (!demo && res.stars > prev) { progress.stars[level.id] = res.stars; saveProgress(progress); }
+      if (counts && res.stars > prev) { progress.stars[level.id] = res.stars; saveProgress(progress); }
       const sci = progress.sci ?? (progress.sci = {});
       if (sci[level.id]) res.sci = 'earned';
-      else if (progress.blind && !peeked) { res.sci = 'new'; if (!demo) { sci[level.id] = true; saveProgress(progress); } }
+      else if (!demo && demoLayout) res.sci = 'demo';
+      else if (progress.blind && !peeked) { res.sci = 'new'; if (counts) { sci[level.id] = true; saveProgress(progress); } }
       else res.sci = progress.blind ? 'peeked' : 'hint';
     } else { audio.lose(); if (wasFollowing) flyTo('side', 1.4, 0.6); }
     const idx = LEVELS.indexOf(level);
     hud.showResult(res, idx >= 0 && idx < LEVELS.length - 1, BRIEFINGS[level.id]?.debrief);
-    if (!demo && res.win && level.id === 1) { progress.seen = { ...(progress.seen ?? {}), tutorial: true }; saveProgress(progress); }
+    if (counts && res.win && level.id === 1) { progress.seen = { ...(progress.seen ?? {}), tutorial: true }; saveProgress(progress); }
     syncToggles();
   }
 
@@ -408,7 +417,7 @@ function boot() {
     hud.setDemo(demo);
     hud.toast(demo ? 'Режим показа: готовые раскладки, [ ] — соседний уровень' : 'Режим показа выключен', 2200);
     if (demo && mode === 'title') startLevel(LEVEL_BY_ID[2]);
-    else if (demo && mode === 'play' && menus.is('brief')) { menus.hideAll(); hud.setVisible(true); placeList(level.demo ?? level.solution); st.selected = null; layoutChanged(); }
+    else if (demo && mode === 'play' && menus.is('brief')) { menus.hideAll(); hud.setVisible(true); placeList(level.demo ?? level.solution); demoLayout = true; st.selected = null; layoutChanged(); }
     else if (demo && mode === 'play' && !level.sandbox && st.used === 0) startLevel(level);
   }
   function jumpLevel(step) {
@@ -416,6 +425,7 @@ function boot() {
     startLevel(LEVELS[(idx + step + LEVELS.length) % LEVELS.length]);
   }
   function nextLevel() {
+    if (!lastWin) return; // после поражения дальше не пускаем — ни кнопкой, ни Enter
     const idx = LEVELS.indexOf(level);
     if (idx >= 0 && idx < LEVELS.length - 1) startLevel(LEVELS[idx + 1]);
   }
@@ -615,7 +625,7 @@ function boot() {
     if (end !== 'planet') return false;
     return Math.abs(magLatitude(wave.field, probe.pos[0], probe.pos[1], probe.pos[2])) >= OVAL_LAT;
   }
-  function followCandidate() {
+  function followCandidate(fallback = true) {
     if (labIdx >= 0 && sim.alive[labIdx] && sim.uid[labIdx] === labUid) return labIdx;
     const alive = [];
     for (let i = 0; i < sim.capacity; i++) if (sim.alive[i]) alive.push(i);
@@ -623,13 +633,29 @@ function boot() {
     // протоны вперёд, внутри — от молодых к старым; первые 14 проверяем пробным расчётом
     alive.sort((a, b) => (sim.species[a] !== 0) - (sim.species[b] !== 0) || sim.age[a] - sim.age[b]);
     for (const i of alive.slice(0, 14)) if (reachesOval(i)) return i;
-    return alive[0];
+    return fallback ? alive[0] : -1;
   }
   function startFollow() {
     if (mode !== 'play' || phase !== 'running' || !wave) { hud.toast('Полёт с частицей — во время волны: Пробел, затем V'); return; }
-    if (follow) { stopFollow(true); return; }
-    const i = followCandidate();
-    if (i < 0) return;
+    if (follow || followWait) { followWait = null; stopFollow(true); return; }
+    const i = followCandidate(false);
+    if (i >= 0) { beginFollow(i); return; }
+    // сейчас никто не долетит до сияния: ждём подходящую частицу из следующих порций волны
+    followWait = { t: 0, next: 0.25 };
+    hud.toast('Жду частицу, которая долетит до сияния…', 1600);
+  }
+  let followWait = null;
+  function updateFollowWait(dt) {
+    if (phase !== 'running' || !wave) { followWait = null; return; }
+    followWait.t += dt;
+    if (followWait.t < followWait.next) return;
+    followWait.next = followWait.t + 0.25;
+    const late = followWait.t > 3.5; // за 3,5 с так и не нашли — летим с любой
+    const i = followCandidate(late);
+    if (i >= 0) { followWait = null; beginFollow(i); }
+    else if (late) followWait = null;
+  }
+  function beginFollow(i) {
     const o = i * 3;
     follow = {
       idx: i, uid: sim.uid[i], blend: 0, lost: 0,
@@ -654,6 +680,7 @@ function boot() {
     if (clean) hud.toast('Чистый вид. U — вернуть интерфейс', 2200);
   }
   function stopFollow(flyBack) {
+    followWait = null;
     if (!follow) return;
     follow = null;
     controls.enabled = true;
@@ -863,6 +890,7 @@ function boot() {
       if (fly.t >= 1) { const after = fly.after; fly = null; after && after(); }
     }
     if (follow) updateFollow(dt);
+    else if (followWait) updateFollowWait(dt);
     controls.update();
     sky.follow(camera);
 
