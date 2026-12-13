@@ -35,6 +35,7 @@ import { createMenus } from './ui/menu.js';
 import { runIntro, initCursor } from './ui/fx.js';
 import { loadFonts } from './ui/fonts.js';
 import { createCoach } from './ui/coach.js';
+import { adviseAim, explainLoss } from './game/advisor.js';
 import { BRIEFINGS, SCRIPT } from './game/briefings.js';
 import { createLabPanel } from './ui/lab.js';
 import { createAudio } from './audio/audio.js';
@@ -166,7 +167,48 @@ function boot() {
     credits: () => { returnTo = backFn(); menus.showCredits(); },
     closeCredits: () => goBack(),
   });
-  const coach = createCoach(ui, { onSkip: () => { progress.seen = { ...(progress.seen ?? {}), tutorial: true }; saveProgress(progress); } });
+  const coach = createCoach(ui, {
+    onSkip: () => { progress.seen = { ...(progress.seen ?? {}), tutorial: true }; saveProgress(progress); },
+    avoid: () => ui.querySelectorAll('.hud-mission, .hud-goal, .hud-tool, .dock, .hud-side, .hud-center .formula'),
+    avoidScreen: () => {
+      // планета на экране: проекция центра и радиуса
+      if (!planet) return [];
+      const c = planet.group.position.clone().project(camera);
+      const e = new THREE.Vector3().setFromMatrixColumn(camera.matrixWorld, 0).multiplyScalar(planetDef.R).add(planet.group.position).project(camera);
+      const cx = ((c.x + 1) / 2) * innerWidth, cy = ((1 - c.y) / 2) * innerHeight;
+      const rr = Math.hypot((e.x - c.x) / 2 * innerWidth, (e.y - c.y) / 2 * innerHeight);
+      return [[cx - rr, cy - rr, cx + rr, cy + rr]];
+    },
+  });
+  // Обучение миссии 1 проверяет раскладку настоящей физикой: «Пускай волну» — только когда прогноз проходит цель.
+  // Перебор вариантов растянут на кадры (генератор adviseAim), чтобы не было подвисаний.
+  const aim = { key: '', gen: null, wait: 0, ready: null };
+  function updateAimAdvice(dt) {
+    const step = coach.step;
+    if (mode !== 'play' || (step !== 'aim' && step !== 'wave') || phase === 'running') { aim.gen = null; return; }
+    const key = JSON.stringify(st.layout) + sign;
+    if (key !== aim.key) { aim.key = key; aim.wait = 0.15; aim.gen = null; if (step === 'aim') coach.tip(st.used ? 'Считаю прогноз…' : ''); }
+    if (aim.wait > 0) { aim.wait -= dt; if (aim.wait <= 0 && st.used) aim.gen = adviseAim(level, st.layout, Math.max(0, st.layout.findIndex((m) => keyOf(m.slot, m.kind ?? 'B') === st.selected)), { sign }); return; }
+    if (!aim.gen) return;
+    // несколько пробных прогонов за кадр, но не дольше ~14 мс
+    const t0 = performance.now();
+    let r;
+    do {
+      r = aim.gen.next();
+      if (r.value?.stage === 'full' && !r.value.ready) { aim.ready = null; if (coach.step === 'wave') coach.goto('aim'); coach.tip('Прогноз ниже цели — подбираю подсказку…'); }
+    } while (!r.done && performance.now() - t0 < 14);
+    if (!r.done) return;
+    aim.gen = null;
+    const a = r.value;
+    if (a.ready) {
+      aim.ready = a.value;
+      if (step === 'aim') coach.event('ready');
+    } else {
+      aim.ready = null;
+      if (step === 'wave') coach.goto('aim');
+      coach.tip(a.text);
+    }
+  }
 
   /** Какой экран показать после помощи, досье, настроек. */
   function backFn() {
@@ -267,8 +309,8 @@ function boot() {
       coach.start([
         { id: 'hover', until: 'hover', anchor: slotAt('s60_0'), text: 'Наведи курсор на <b>светящийся слот</b> над планетой. Призрак модуля и пунктир покажут, куда полетят протоны.' },
         { id: 'place', until: 'place', anchor: slotAt('s60_0'), text: '<b>Клик</b> — поставить модуль сюда.' },
-        { id: 'aim', until: 'aim', manual: true, anchor: slotAt('s60_0'), text: 'Пунктир должен упереться в <b style="color:var(--a1)">зелёное кольцо</b> — северный овал. <kbd>Q</kbd> / <kbd>E</kbd> или колесо мыши поворачивают поле, <kbd>1</kbd> <kbd>2</kbd> <kbd>3</kbd> — сила. Модуль можно и <b>перетащить мышью</b> в любую точку оболочки.' },
-        { id: 'wave', until: 'wave', anchor: rectAt('wave'), below: true, text: 'Готово? <kbd>Пробел</kbd> — пустить волну. Модули во время волны не трогаем, <kbd>R</kbd> — начать заново.' },
+        { id: 'aim', until: 'ready', anchor: slotAt('s60_0'), text: 'Пунктир должен упереться в <b style="color:var(--a1)">зелёное кольцо</b> — северный овал. <kbd>Q</kbd> / <kbd>E</kbd> или колесо мыши поворачивают поле, <kbd>1</kbd> <kbd>2</kbd> <kbd>3</kbd> — сила. Модуль можно и <b>перетащить мышью</b>.' },
+        { id: 'wave', until: 'wave', anchor: rectAt('wave'), below: true, text: () => `<b>Отлично!</b> Прогноз: в северный овал попадёт ≈${Math.round((aim.ready ?? 0) * 100)}% энергии при цели ${Math.round(level.goal.target * 100)}%. <kbd>Пробел</kbd> — пустить волну.` },
         { id: 'watch', until: 'end', anchor: null, text: 'Смотри, как поле закручивает протоны. <b>Клик по частице</b> откроет лабораторию: там считается радиус дуги r = m·v⊥ / (|q|·B).' },
       ]);
     } else if (level.id === 6 && !seen.e) {
@@ -636,6 +678,7 @@ function boot() {
     const counts = !demo && !demoLayout; // готовую раскладку показа (даже после выхода из показа) не засчитываем
     res.flips = flips;
     res.used = st.used;
+    res.why = explainLoss(level, wave.score, res, st.used);
     coach.event('end');
     hud.setLeverPulse(false);
     if (level.goal.type === 'selector') res.bad = selectorValues(level, wave.score).bad;
@@ -971,6 +1014,7 @@ function boot() {
     hud.toast('Жду частицу, которая долетит до сияния…', 1600);
   }
   let followWait = null;
+  let followDim = 0; // 0…1, плавно — приглушение кадра в полёте
   function updateFollowWait(dt) {
     if (phase !== 'running' || !wave) { followWait = null; return; }
     followWait.t += dt;
@@ -1365,7 +1409,7 @@ function boot() {
     beams.update(t);
     particleView.update(sim, sampled);
     updateLab();
-    if (coach.active) { coach.hide(menus.anyOpen || hud.resultOpen); coach.place(); }
+    if (coach.active) { coach.hide(menus.anyOpen || hud.resultOpen || !!follow || !!followWait || hud.cutOn); coach.place(); updateAimAdvice(dt); }
     if (wave && mode === 'play') hud.setTime(wave.time, flipTimes);
 
     planet.update(t, dt);
@@ -1395,6 +1439,14 @@ function boot() {
       if (g.type === 'shield' && g.protect === 'atmosphere') {
         planet.setAtmosphere(1 - Math.min(1, wave.score.protected / wave.score.totalEnergy / (g.target * 2)));
       }
+    }
+    // полёт с частицей: камера внутри потока — меньше свечения и экспозиции, точки мельче, чтобы кадр не пересвечивало
+    const fk = followDim + ((follow ? 1 : 0) - followDim) * (1 - Math.exp(-dt * 3));
+    if (Math.abs(fk - followDim) > 1e-3 || (fk === 0) !== (followDim === 0)) {
+      followDim = fk < 1e-3 ? 0 : fk;
+      particleView.setFollowDim(followDim);
+      post.bloom.strength = 0.75 - 0.35 * followDim;
+      renderer.toneMappingExposure = 1 - 0.2 * followDim;
     }
     if (shk) camera.position.add(shakeOff);
     post.render();

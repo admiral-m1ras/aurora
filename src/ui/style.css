@@ -374,6 +374,8 @@ button.chip.danger:hover { border-color: var(--hot); color: #ffd0da; }
 .coach .c-text { margin: 8px 0 6px; font-size: 14px; line-height: 1.5; color: var(--ink); }
 .coach button { min-height: 32px; padding: 6px 12px; font-size: 12.5px; }
 .coach .c-skip { background: none; border-color: transparent; color: var(--mute); }
+.coach .c-tip { margin: 0 0 8px; padding: 7px 9px; font-size: 13px; line-height: 1.45; color: var(--ink); background: rgba(125, 255, 176, 0.08); border-left: 2px solid var(--a1); }
+.coach .c-tip.flash { animation: rise 0.35s var(--ease) both; }
 .coach.muted, .coach-ring.muted { display: none; }
 
 /* рычаг, вспышка, показ, кадры */
