@@ -1,4 +1,5 @@
 // Интерфейс уровня (DOM). Тексты короткие и конкретные.
+import { countUp } from './fx.js';
 import { AXES } from '../physics/fields.js';
 import { selectorValues, partValues, emptyScore } from '../game/wave.js';
 import { PLANETS } from '../game/planets.js';
@@ -139,7 +140,7 @@ export function createHud(root, actions) {
     <div class="eyebrow r-eyebrow"></div><h2></h2><div class="stars"></div>
     <div class="r-stats"></div><p class="r-text"></p>
     <div class="r-debrief hidden"><div class="eyebrow">Разбор</div><p></p></div>
-    <div class="row r-buttons"><button data-a="restart">Ещё раз <kbd>R</kbd></button><button data-a="levels">Карта миссий</button><button class="primary" data-a="next">Следующая миссия <kbd>Enter</kbd></button></div></div></div>`);
+    <div class="row r-buttons"><button data-a="restart">Ещё раз <kbd>R</kbd></button><button data-a="levels">Карта миссий</button><button class="primary magnet" data-a="next">Следующая миссия <kbd>Enter</kbd></button></div></div></div>`);
   const hud = [info, meter, center, tool, dock, side];
   for (const el of [...hud, result, alert, demo, flash]) root.appendChild(el);
 
@@ -157,6 +158,7 @@ export function createHud(root, actions) {
   let commsTimer = 0, alertTimer = 0, level = null, barEls = [], tl = null;
   const comms = center.querySelector('.comms');
   function say(src, msg, ms) {
+    if (!result.classList.contains('hidden')) return; // поверх итога сообщения не показываем
     comms.querySelector('.c-src').textContent = src;
     const t = comms.querySelector('.c-text');
     t.textContent = msg;
@@ -167,7 +169,12 @@ export function createHud(root, actions) {
   }
 
   return {
-    setVisible(v) { for (const el of hud) el.classList.toggle('hidden', !v); if (!v) { result.classList.add('hidden'); alert.classList.add('hidden'); } },
+    setVisible(v) {
+      const wasHidden = hud[0].classList.contains('hidden');
+      for (const el of hud) el.classList.toggle('hidden', !v);
+      if (!v) { result.classList.add('hidden'); alert.classList.add('hidden'); }
+      else if (wasHidden) for (const el of hud) { el.classList.remove('hud-in'); void el.offsetWidth; el.classList.add('hud-in'); }
+    },
     setLevel(lv) {
       level = lv;
       const pl = PLANETS[lv.planet];
@@ -277,6 +284,7 @@ export function createHud(root, actions) {
         text = res.win ? '' : `Нужно ${t}. Наведи мышь на слоты: пунктир покажет, куда пойдут частицы с новым модулем.`;
       }
       card.querySelector('.r-stats').innerHTML = stats.map(([k, x]) => `<div><b>${x}</b><span>${k}</span></div>`).join('');
+      countUp(card.querySelectorAll('.r-stats b'));
       card.querySelector('.r-text').textContent = text;
       card.querySelector('.r-text').classList.toggle('hidden', !text);
       const db = card.querySelector('.r-debrief');

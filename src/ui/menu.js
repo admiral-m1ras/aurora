@@ -4,11 +4,20 @@ import { PLANETS } from '../game/planets.js';
 import { BRIEFINGS, DIAGRAMS, HELP, PARTICLES_LEGEND, CONTROLS } from '../game/briefings.js';
 import { CREDITS, THREE_LICENSE } from './credits.js';
 import { starRules } from './hud.js';
+import { setMenuCursor, sweep } from './fx.js';
 
 const h = (html) => { const t = document.createElement('template'); t.innerHTML = html.trim(); return t.content.firstElementChild; };
 const pad = (n) => String(n).padStart(2, '0');
 const pct = (x) => `${Math.round(x * 100)}%`;
 const sphere = (key, size = '') => `<span class="sphere pl-${key} ${size}"></span>`;
+// пункт главного меню: текст «прокручивается» при наведении (копия в data-t)
+const mi = (m, no, title, sub, extra = '') => `<button class="mi ${extra}" data-m="${m}"><span class="mi-no">${no}</span><span class="mi-body"><b class="mi-title" data-t="${title}"><span>${title}</span></b><small class="mi-sub">${sub}</small></span><span class="mi-arrow">→</span></button>`;
+// факты для бегущей строки на титульном экране
+const TICKER = ['Солнечный ветер — 300–800 км/с', 'Электрон легче протона в 1836 раз', 'Сияния светят на высоте 100–300 км',
+  'Кислород светится зелёным и красным, азот — синим и фиолетовым', 'Свет Солнца идёт до Земли 8 минут 20 секунд',
+  'Магнитный момент Юпитера в 20 000 раз больше земного', 'Ось поля Урана наклонена на 59°', 'Марс потерял глобальное поле около 4 млрд лет назад'];
+// размер сферы планеты на карте
+const NODE_SIZE = { earth: 46, mars: 40, jupiter: 70, saturn: 62, uranus: 54, neptune: 54 };
 
 /** Короткая формулировка цели для карточек. */
 export function goalLine(lv) {
@@ -27,22 +36,23 @@ export function createMenus(root, actions) {
       <div class="tb-right"><span class="tb-prog"></span><button class="chip mute-btn" data-m="mute"></button></div></header>
     <div class="title-main">
       <div class="eyebrow">Головоломка о силе Лоренца</div>
-      <h1 class="wordmark">АВРОРА</h1>
+      <h1 class="wordmark" aria-label="Аврора">АВРОРА</h1>
       <p class="sub">Солнечный ветер — это заряженные частицы. Ставь модули поля, гни их пути силой Лоренца и зажигай полярные сияния на шести планетах.</p>
       <div class="law-line"><span class="law">F = q·(E + v×B)</span><span class="law-note">главный закон игры</span></div>
       <nav class="menu-list">
-        <button class="mi primary" data-m="continue"><span class="mi-no">01</span><span class="mi-body"><b class="mi-title">Начать миссию</b><small class="mi-sub"></small></span><span class="mi-arrow">→</span></button>
-        <button class="mi" data-m="levels"><span class="mi-no">02</span><span class="mi-body"><b>Карта миссий</b><small>10 миссий · от Земли до Нептуна</small></span><span class="mi-arrow">→</span></button>
-        <button class="mi" data-m="sandbox"><span class="mi-no">03</span><span class="mi-body"><b>Песочница</b><small>без цели, все частицы и модули</small></span><span class="mi-arrow">→</span></button>
-        <button class="mi" data-m="help"><span class="mi-no">04</span><span class="mi-body"><b>Как играть</b><small>правила, частицы, клавиши</small></span><span class="mi-arrow">→</span></button>
-        <button class="mi" data-m="settings"><span class="mi-no">05</span><span class="mi-body"><b>Настройки</b><small>звук, графика, прогресс</small></span><span class="mi-arrow">→</span></button>
-        <button class="mi" data-m="credits"><span class="mi-no">06</span><span class="mi-body"><b>Авторы</b><small>и лицензии</small></span><span class="mi-arrow">→</span></button>
+        ${mi('continue', '01', 'Начать миссию', '', 'primary')}
+        ${mi('levels', '02', 'Карта миссий', '10 миссий · от Земли до Нептуна')}
+        ${mi('sandbox', '03', 'Песочница', 'без цели, все частицы и модули')}
+        ${mi('help', '04', 'Как играть', 'правила, частицы, клавиши')}
+        ${mi('settings', '05', 'Настройки', 'звук, графика, прогресс')}
+        ${mi('credits', '06', 'Авторы', 'и лицензии')}
       </nav></div>
-    <footer class="title-foot"><span><kbd>Enter</kbd> начать</span><span><kbd>D</kbd> режим показа</span><span><kbd>H</kbd> помощь</span><span class="tf-live"><i></i>вживую: первая миссия на фоне</span></footer></div>`);
+    <footer class="title-foot"><span><kbd>Enter</kbd> начать</span><span><kbd>D</kbd> режим показа</span><span><kbd>H</kbd> помощь</span>
+      <div class="ticker" aria-hidden="true"><div class="tk-track">${[0, 1].map(() => `<span>${TICKER.map((t) => `<em>${t}</em>`).join('<i>✦</i>')}<i>✦</i></span>`).join('')}</div></div><span class="tf-live"><i></i>вживую: первая миссия на фоне</span></footer></div>`);
 
   const map = h(`<div class="overlay screen map-screen hidden">
     <header class="screen-head"><button class="back" data-m="title">← Меню</button><div><div class="eyebrow">Карта миссий</div><h2>Путь через Солнечную систему</h2></div><span class="map-prog"></span></header>
-    <div class="route"><svg class="route-line" viewBox="0 0 100 100" preserveAspectRatio="none"><polyline/></svg><div class="nodes"></div></div>
+    <div class="route"><svg class="route-line" viewBox="0 0 100 100" preserveAspectRatio="none"><polyline class="rl-all"/><polyline class="rl-done"/></svg><div class="nodes"></div></div>
     <div class="map-detail panel"></div></div>`);
 
   const brief = h(`<div class="overlay screen brief-screen hidden"><div class="brief">
@@ -52,7 +62,7 @@ export function createMenus(root, actions) {
     <p class="b-story"></p>
     <section class="b-task"><div class="eyebrow">Задача</div><p class="b-goal"></p><ul class="b-stars"></ul></section>
     <section class="b-new"><div class="eyebrow">Новое</div><div class="b-new-grid"><div><h3></h3><p></p></div><div class="b-dg"></div></div></section>
-    <div class="row b-buttons"><button class="primary big" data-m="go">Начать миссию <kbd>Enter</kbd></button><button data-m="dossier">Досье планеты</button><button data-m="levels">Карта</button></div>
+    <div class="row b-buttons"><button class="primary big magnet" data-m="go">Начать миссию <kbd>Enter</kbd></button><button data-m="dossier">Досье планеты</button><button data-m="levels">Карта</button></div>
   </div></div>`);
 
   const pause = h(`<div class="overlay screen pause-screen hidden"><div class="panel card pause-card">
@@ -115,6 +125,9 @@ export function createMenus(root, actions) {
   }
   let current = null;
   function only(el) {
+    const big = (x) => x === title || x === map || x === brief;
+    if (el !== current && (big(el) || big(current))) sweep();
+    setMenuCursor(!!el);
     current = el;
     for (const x of all) x.classList.toggle('hidden', x !== el);
     if (el) { el.classList.remove('enter'); void el.offsetWidth; el.classList.add('enter'); (el.querySelector('button.primary') ?? el.querySelector('button'))?.focus({ preventScroll: true }); }
@@ -128,18 +141,22 @@ export function createMenus(root, actions) {
     map.querySelectorAll('.node').forEach((n) => n.classList.toggle('sel', +n.dataset.id === id));
     const open = d.unlocked(id), n = d.stars[id] ?? 0, pl = PLANETS[lv.planet];
     const det = map.querySelector('.map-detail');
+    det.dataset.no = pad(id);
+    det.classList.remove('swap'); void det.offsetWidth; det.classList.add('swap');
     det.innerHTML = `<div class="md-left">${sphere(lv.planet, 'lg')}</div>
       <div class="md-body"><div class="eyebrow">Миссия ${pad(id)} · ${pl.name}</div><h3>${lv.name}</h3>
       <p>${open ? goalLine(lv) : 'Пройди предыдущую миссию, чтобы открыть эту.'}</p>
       <div class="md-stars">${starRules(lv).map((r, i) => `<span class="${i < n ? 'on' : ''}">★ ${r}</span>`).join('')}</div></div>
-      <div class="md-go">${open ? `<button class="primary big" data-m="brief" data-id="${id}">Брифинг <span class="mi-arrow">→</span></button>` : '<span class="lock-note">Закрыто</span>'}</div>`;
+      <div class="md-go">${open ? `<button class="primary big magnet" data-m="brief" data-id="${id}">Брифинг <span class="mi-arrow">→</span></button>` : '<span class="lock-note">Закрыто</span>'}</div>`;
   }
 
   return {
     setMuteLabels,
     setQuality(q) { settings.querySelectorAll('[data-q]').forEach((b) => b.classList.toggle('on', b.dataset.q === (q == null ? 'auto' : String(q)))); },
     showTitle({ next, done, total, stars, maxStars }) {
-      title.querySelector('.mi-title').textContent = done === 0 ? 'Начать миссию' : done >= total ? 'Пройти миссию снова' : 'Продолжить';
+      const t = done === 0 ? 'Начать миссию' : done >= total ? 'Пройти миссию снова' : 'Продолжить';
+      const mt = title.querySelector('.mi-title');
+      mt.dataset.t = t; mt.firstElementChild.textContent = t;
       title.querySelector('.mi-sub').textContent = `Миссия ${pad(next.id)} · ${next.name} · ${PLANETS[next.planet].name}`;
       title.querySelector('.tb-prog').innerHTML = `<b>${done}</b>/${total} миссий · <b>★ ${stars}</b>/${maxStars}`;
       only(title);
@@ -149,11 +166,13 @@ export function createMenus(root, actions) {
       const nodes = map.querySelector('.nodes');
       nodes.innerHTML = '';
       const pts = data.list.map((lv, i) => [6 + i * (88 / (data.list.length - 1)), i % 2 ? 62 : 36]);
-      map.querySelector('polyline').setAttribute('points', pts.map((p) => p.join(',')).join(' '));
+      map.querySelector('.rl-all').setAttribute('points', pts.map((p) => p.join(',')).join(' '));
+      const reach = data.list.reduce((m, lv, i) => (data.unlocked(lv.id) ? i : m), 0);
+      map.querySelector('.rl-done').setAttribute('points', pts.slice(0, reach + 1).map((p) => p.join(',')).join(' '));
       data.list.forEach((lv, i) => {
         const n = data.stars[lv.id] ?? 0, open = data.unlocked(lv.id);
-        nodes.appendChild(h(`<button class="node ${open ? '' : 'locked'} ${n ? 'done' : ''}" data-m="node" data-id="${lv.id}" style="left:${pts[i][0]}%;top:${pts[i][1]}%;--d:${i * 50}ms">
-          ${sphere(lv.planet)}<span class="n-no">${pad(lv.id)}</span><span class="n-name">${lv.name}</span>
+        nodes.appendChild(h(`<button class="node ${open ? '' : 'locked'} ${n ? 'done' : ''}" data-m="node" data-id="${lv.id}" style="left:${pts[i][0]}%;top:${pts[i][1]}%;--d:${i * 50}ms;--s:${NODE_SIZE[lv.planet] ?? 46}px">
+          <span class="orb">${sphere(lv.planet)}</span><span class="n-no">${pad(lv.id)}</span><span class="n-name">${lv.name}</span>
           <span class="n-stars">${[1, 2, 3].map((k) => `<i class="${k <= n ? 'on' : ''}">★</i>`).join('')}</span></button>`));
       });
       const done = data.list.filter((l) => data.stars[l.id]).length;
@@ -179,6 +198,7 @@ export function createMenus(root, actions) {
         nw.querySelector('.b-dg').innerHTML = DIAGRAMS[b.fresh.diagram] ?? '';
       }
       brief.classList.toggle('storm', !!lv.goal.parts);
+      brief.dataset.no = pad(lv.id);
       only(brief);
     },
     showPause(lv) {
@@ -200,6 +220,8 @@ export function createMenus(root, actions) {
     showSettings() { only(settings); },
     showCredits() { only(credits); },
     hideAll() { only(null); },
+    /** Повторить анимацию появления текущего экрана (после заставки). */
+    replay() { if (current) { current.classList.remove('enter'); void current.offsetWidth; current.classList.add('enter'); } },
     get current() { return current; },
     is(name) { return current === { title, map, brief, pause, dossier, help, settings, credits }[name]; },
     get anyOpen() { return current != null; },

@@ -27,6 +27,7 @@ import { createQuality } from './render/quality.js';
 import { loadModels, addModelLighting, getModel } from './render/models.js';
 import { createHud } from './ui/hud.js';
 import { createMenus } from './ui/menu.js';
+import { runIntro, initCursor } from './ui/fx.js';
 import { createCoach } from './ui/coach.js';
 import { BRIEFINGS } from './game/briefings.js';
 import { createLabPanel } from './ui/lab.js';
@@ -836,8 +837,9 @@ function boot() {
   };
 
   hud.setDemo(demo);
+  initCursor();
   // модели встроены в сборку; разбор занимает доли секунды, потом — первый экран
-  loadModels().then(() => {
+  const ready = loadModels().then(() => {
     station = getModel('station');
     if (station) { station.scale.setScalar(1.15); station.position.set(1.2, 2.3, 0.9); station.rotation.x = 0.35; scene.add(station); }
   }).finally(() => {
@@ -846,6 +848,8 @@ function boot() {
     else showTitle();
     requestAnimationFrame(frame);
   });
+  // заставка со счётчиком закрывает первый кадр; при прямом входе в уровень её нет
+  if (!params.has('sandbox') && !LEVEL_BY_ID[+params.get('level')]) runIntro(ready).then(() => menus.replay());
 }
 
 boot();
