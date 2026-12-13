@@ -120,6 +120,9 @@ function boot() {
   let leverCd = 0, announced = new Set(), flipTimes = [], commsIdx = 0, waveNotes = new Set();
   let returnTo = null; // куда вернуться из помощи, досье, настроек
   const params = new URLSearchParams(location.search);
+  // крупный интерфейс для проектора: настройка или ?ui=150
+  const uiParam = params.get('ui');
+  let uiScale = uiParam && /^(100|125|150)$/.test(uiParam) ? +uiParam / 100 : (progress.uiScale ?? 1);
   let demo = params.has('demo');
 
   const hud = createHud(ui, {
@@ -158,9 +161,10 @@ function boot() {
     closeDossier: () => goBack(),
     help: () => openHelp(),
     closeHelp: () => goBack(),
-    settings: () => { returnTo = backFn(); menus.showSettings(); menus.setQuality(quality.forced); },
+    settings: () => { returnTo = backFn(); menus.showSettings(); menus.setQuality(quality.forced); menus.setUiScale(uiScale); },
     closeSettings: () => goBack(),
     quality: (q) => { quality.setForced(q); progress.quality = q; saveProgress(progress); menus.setQuality(q); },
+    uiScale: (z) => { uiScale = z; progress.uiScale = z; saveProgress(progress); resize(); menus.setUiScale(z); },
     unlockAll: () => { progress.unlockAll = true; saveProgress(progress); hud.toast('Все миссии открыты'); },
     reset: () => { progress.stars = {}; progress.sci = {}; progress.unlockAll = false; progress.seen = {}; saveProgress(progress); },
     mute: () => toggleMute(),
@@ -447,6 +451,7 @@ function boot() {
       gap: storm.started && !wave ? Math.max(0, storm.gap) : 0, started: storm.started, low: storm.energy < STORM.cost.turn,
     });
   }
+  const cmeFrom = new THREE.Vector3();
   function stormLaunch() {
     storm.n++;
     const w = storm.next;
@@ -464,7 +469,16 @@ function boot() {
     });
     storm.next = stormWave(storm.n + 1, storm.seed);
     beams.show(stormBeams(w));
-    sun.flare();
+    sun.flare(w.kind === 9 ? 2.2 : 1);
+    if (w.kind === 3 || w.kind === 9) {
+      // корональный выброс и супербуря: фронт ударной волны от Солнца проходит через Землю, сияние вспыхивает
+      cmeFrom.set(w.wave.source.x, w.wave.source.y, w.wave.source.z);
+      shock.fire(cmeFrom, 0, w.kind === 9 ? 0xff7a3a : 0xffb35c);
+      hud.flipFlash(0);
+      audio.hit();
+      aurora.flare();
+      shake = Math.max(shake, 0.8);
+    }
     audio.wave();
     audio.mood(w.kind === 9 || w.kind === 8 ? 'storm' : 'calm');
     if (w.regen < STORM.regen) hud.comms(`Волна ${storm.n}: энергия модулей восстанавливается медленно.`, 2600);
@@ -492,17 +506,17 @@ function boot() {
     if (storm.hp <= 0) stormOver();
   }
   function stormWaveDone() {
-    const clean = storm.waveDmg < 0.02;
+    const clean = storm.waveDmg < STORM.clean;
     const bonus = Math.round(100 * storm.n * (clean ? 1 : 0.3));
     storm.score += bonus;
-    storm.hp = Math.min(1, storm.hp + 0.04); // атмосфера понемногу восстанавливается
+    if (clean) storm.hp = Math.min(1, storm.hp + STORM.heal); // восстанавливается только после чистой волны
     wave = null;
     closeLab();
     stopFollow(true);
     storm.gap = STORM.gap;
     beams.show(stormBeams(storm.next));
     audio.mood('calm');
-    hud.comms(clean ? `Волна ${storm.n} отражена без потерь: +${bonus}` : `Волна ${storm.n} прошла: атмосфера −${Math.round(storm.waveDmg * 100)}%. +${bonus}`, 2400);
+    hud.comms(clean ? `Волна ${storm.n} отражена чисто: +${bonus}, атмосфера +${Math.round(STORM.heal * 100)}%` : `Волна ${storm.n} прошла: атмосфера −${Math.round(storm.waveDmg * 100)}%, без восстановления. +${bonus}`, 2600);
     hud.alert(`Волна ${storm.n + 1} через ${STORM.gap} с · ${storm.next.title}`, storm.next.warn, STORM.gap * 1000, storm.next.kind >= 6 ? 'storm' : 'calm');
   }
   function stormOver() {
@@ -522,7 +536,7 @@ function boot() {
     const n = storm.n - 1, score = Math.round(storm.score);
     const showRes = () => hud.showStormResult({
       survived: n, score: storm.score, best, newBest,
-      explain: 'Магнитное поле Земли само заворачивает медленный ветер: радиус дуги r = m·v⊥ / (|q|·B) мал, частица уходит вдоль линий поля. У быстрых протонов и тяжёлых ядер гелия радиус больше Земли — их отводят модули. Поле, наведённое на поток, гнёт его так же, как в миссиях.',
+      explain: 'Магнитное поле Земли само заворачивает медленный ветер: радиус дуги r = m·v⊥ / (|q|·B) мал, частица уходит вдоль линий поля. У быстрых протонов и тяжёлых ядер гелия радиус больше Земли — их отводят модули. Поле, наведённое на поток, гнёт его так же, как в миссиях. Модулей три, а потоки идут с пяти сторон: щит надо переносить туда, откуда идёт следующая волна, — атмосфера восстанавливается только после чистой волны.',
     });
     // катсцена конца шторма: камера отъезжает, планета без атмосферы
     const lines = [['ЦУП', `Атмосфера потеряна. Отражено волн: ${n}. Счёт — ${score}.`]];
@@ -1349,12 +1363,14 @@ function boot() {
     post.setSize(w, hgt);
     camera.aspect = w / hgt;
     // окно меньше 1280×720 (встраивание на страницу, маленький ноутбук): интерфейс уменьшается целиком,
-    // раскладка внутри остаётся проверенной 1280×720
-    const z = Math.min(1, w / 1280, hgt / 720);
-    const uz = z < 0.999 ? Math.max(0.5, z) : 1;
-    ui.style.zoom = uz < 1 ? String(uz) : '';
-    ui.style.setProperty('--vw', uz < 1 ? `${w / uz / 100}px` : '1vw');
-    ui.style.setProperty('--vh', uz < 1 ? `${hgt / uz / 100}px` : '1vh');
+    // раскладка внутри остаётся проверенной 1280×720. «Интерфейс 125/150%» (проектор) увеличивает его,
+    // но не сильнее, чем помещается: внутри всегда не меньше тех же 1280×720
+    const fit = Math.min(w / 1280, hgt / 720);
+    const uz = fit < 0.999 ? Math.max(0.5, fit) : Math.max(1, Math.min(uiScale, fit));
+    const zoomed = Math.abs(uz - 1) > 0.001;
+    ui.style.zoom = zoomed ? String(uz) : '';
+    ui.style.setProperty('--vw', zoomed ? `${w / uz / 100}px` : '1vw');
+    ui.style.setProperty('--vh', zoomed ? `${hgt / uz / 100}px` : '1vh');
     applyViewOffset();
     particleView.setScale(hgt * renderer.getPixelRatio() * 0.9);
     sky.setPixelRatio(renderer.getPixelRatio());

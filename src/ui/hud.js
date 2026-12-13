@@ -504,7 +504,7 @@ export function createHud(root, actions) {
       b.classList.toggle('cooling', k > 0);
     },
     flipFlash(sign) {
-      flash.className = `flip-flash ${sign < 0 ? 'neg' : 'pos'}`;
+      flash.className = `flip-flash ${sign === 0 ? 'sun' : sign < 0 ? 'neg' : 'pos'}`;
       void flash.offsetWidth;
       flash.classList.add('go');
     },

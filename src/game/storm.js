@@ -9,7 +9,7 @@ export const STORM_LEVEL = {
   storm: true,
   goal: { type: 'aurora', pole: 'both', target: 1, high: 1 },
   text: 'Волна за волной. Поле Земли само держит медленный ветер, но быстрые протоны и ядра гелия его пробивают (красный пунктир) и рвут атмосферу. Отводи их модулями, а медленный ветер (зелёный) уводи в овалы — это очки.',
-  hint: 'Модули можно крутить прямо во время волны (Q/E, 1–3), но каждое действие тратит энергию. Энергия восстанавливается сама.',
+  hint: 'Потоки идут с пяти сторон, а модулей три: между волнами переноси щит туда, откуда придёт следующая. Атмосфера восстанавливается только после чистой волны. Править можно и во время волны — за энергию.',
   budget: { modules: 3, strength: 6, par: 3, allowE: false },
   lever: false,
   wave: { duration: 3, source: { x: -14, y: 1.5, z: 0, radius: 0.35 }, groups: [{ species: 'proton', count: 80, speed: 5 }] },
@@ -21,18 +21,26 @@ export const STORM = {
   regen: 9, // энергии в секунду
   cost: { place: 25, turn: 8, strength: 6, move: 10, nudge: 2 },
   gap: 4, // секунд между волнами
+  // атмосфера восстанавливается только после чистой волны (урон меньше clean): неподвижная «стена»,
+  // которая каждый раз немного пропускает, не лечится — щит надо переносить под угрозу
+  heal: 0.06, clean: 0.03,
   firstGap: 5,
 };
 
 // Магнитосфера Земли сама держит медленный ветер: долетают только энергичные частицы
 // (быстрые протоны, ядра гелия) — у них большая жёсткость m·v / |q|, поле Земли их не заворачивает.
-// Опасный поток идёт к экватору из одного из трёх секторов; медленный ветер выше — он даёт сияние.
-// Сектор «с камеры» и «из-за планеты» обходит модуль, стоящий прямо перед Землёй: его надо переносить.
+// Опасный поток идёт к Земле из одного из пяти секторов; медленный ветер выше — он даёт сияние.
+// Сектора «с камеры», «из-за планеты», «сверху» и «снизу» обходят модуль, стоящий прямо перед Землёй.
+// Модулей три, секторов пять: неподвижная «стена» не закрывает всё — щит надо переносить под угрозу.
 const SECTORS = [
   { key: 'front', z: 0, dir: null, name: 'прямо от Солнца', slot: 's0_0' },
-  { key: 'near', z: 7, dir: [1, 0, -0.5], name: 'наискось, со стороны камеры', slot: 's0_45' },
-  { key: 'far', z: -7, dir: [1, 0, 0.5], name: 'наискось, из-за планеты', slot: 's0_315' },
+  // каждый поток пересекает ближнюю оболочку ровно в узле сетки (ромбе): щит ставится туда, куда показывает указатель
+  { key: 'near', z: 14, dir: [1, 0, -1], name: 'наискось, со стороны камеры', slot: 's0_45' },
+  { key: 'far', z: -14, dir: [1, 0, 1], name: 'наискось, из-за планеты', slot: 's0_315' },
+  { key: 'north', y: 8.08, z: 0, dir: [1, -0.577, 0], polar: true, name: 'сверху, над северным полушарием', slot: 's30_0' },
+  { key: 'south', y: -8.08, z: 0, dir: [1, 0.577, 0], polar: true, name: 'снизу, под южным полушарием', slot: 's-30_0' },
 ];
+const EQUATOR = 3; // первые сектора — в плоскости экватора
 const LANES = [-0.35, 0.35];
 
 /** Описание волны n (1, 2, …): тип, сектор, предупреждение, состав. Детерминировано от seed и n. */
@@ -43,10 +51,16 @@ export function stormWave(n, seed = 1) {
   const more = 1 + 0.25 * loop; // после десятой волны всё повторяется гуще и быстрее
   const fast = 1 + 0.15 * loop;
   const cnt = (c) => Math.round(c * more);
-  // первые три волны — прямо от Солнца, дальше сектор случайный
-  const sec = n <= 3 ? SECTORS[0] : SECTORS[Math.floor(rnd() * 3)];
-  let sec2 = SECTORS[Math.floor(rnd() * 3)];
-  if (sec2 === sec) sec2 = SECTORS[(SECTORS.indexOf(sec) + 1) % 3];
+  // первые три волны — прямо от Солнца, до шестой — по экватору, дальше любой из пяти секторов
+  // с седьмой волны 60% потоков — сверху или снизу: их неподвижная «стена» у экватора не ловит
+  const pick = () => (n <= 6 || rnd() < 0.4 ? SECTORS[Math.floor(rnd() * EQUATOR)] : SECTORS[EQUATOR + Math.floor(rnd() * 2)]);
+  const sec = n <= 3 ? SECTORS[0] : pick();
+  // второй поток (двойные волны) — из другой плоскости: один по экватору, другой через полюс.
+  // Неподвижная раскладка оба не закроет: модули приходится делить между ними.
+  const equator = () => SECTORS[Math.floor(rnd() * EQUATOR)], polar = () => SECTORS[EQUATOR + Math.floor(rnd() * 2)];
+  let sec2 = n <= 6 ? equator() : sec.polar ? equator() : polar();
+  if (sec2 === sec) sec2 = SECTORS[(SECTORS.indexOf(sec) + 1) % EQUATOR];
+  const twin = loop >= 1; // со второго круга одиночные волны идут вдвоём, из разных секторов
   const y = LANES[Math.floor(rnd() * 2)];
   const calm = rnd() < 0.5 ? 1.6 : -1.6; // медленный ветер — для сияния
   const W = (title, warn, groups, extra = {}) => ({
@@ -55,19 +69,24 @@ export function stormWave(n, seed = 1) {
     wave: { duration: extra.duration ?? 3, source: { x: -14, y: 0, z: 0, radius: extra.radius ?? 0.3 }, groups: groups.map(({ calm: c, ...g }) => g) },
   });
   // опасный поток из сектора: позиция и направление группы
-  const hot = (species, count, speed, s = sec) => ({ species, count: cnt(count), speed: speed * fast, y, z: s.z, danger: species !== 'electron', ...(s.dir ? { dir: s.dir } : {}) });
+  // у потоков сверху и снизу полоса смещена вбок (по z), у остальных — по высоте
+  const hot = (species, count, speed, s = sec) => ({ species, count: cnt(count), speed: speed * fast, y: s.polar ? s.y : y, z: s.polar ? y : s.z, danger: species !== 'electron', ...(s.dir ? { dir: s.dir } : {}) });
   const slow = (c) => ({ species: 'proton', count: cnt(c), speed: 5, y: calm, calm: true });
   const where = sec.name;
+  const two3 = sec.polar ? ' — с полюса одного модуля мало, поставь второй за первым' : '';
   switch (k) {
-    case 0: return W('Быстрые протоны', `Быстрые протоны ${where}. Поле Земли их не удержит — отведи модулем`, [hot('proton', 70, 8), slow(40)]);
-    case 1: return W('Ядра гелия', `Ядра гелия ${where}: заряд 2, масса 4, пробивают магнитосферу`, [hot('helium', 50, 5), slow(40)]);
+    case 0: return twin ? W('Быстрые протоны ×2', `Два потока быстрых протонов: ${where} и ${sec2.name}`, [hot('proton', 55, 8), hot('proton', 45, 8, sec2), slow(40)], { two: true })
+      : W('Быстрые протоны', `Быстрые протоны ${where}. Поле Земли их не удержит — отведи модулем`, [hot('proton', 70, 8), slow(40)]);
+    case 1: return twin ? W('Ядра гелия ×2', `Ядра гелия ${where} и протоны ${sec2.name}`, [hot('helium', 45, 5), hot('proton', 45, 8, sec2), slow(40)], { two: true })
+      : W('Ядра гелия', `Ядра гелия ${where}: заряд 2, масса 4, пробивают магнитосферу`, [hot('helium', 50, 5), slow(40)]);
     case 2: return W('Смешанный поток', `Протоны и электроны ${where}. Электроны поле Земли удержит, протоны — нет`, [hot('proton', 60, 8), hot('electron', 60, 20 / fast), slow(30)]);
     case 3: return W('Выброс плазмы', `Корональный выброс ${where}: плотный широкий поток`, [hot('proton', 150, 8)], { radius: 0.5 });
-    case 4: return W('Ядра гелия', `Ядра гелия ${where}`, [hot('helium', 55, 5.5), slow(40)]);
+    case 4: return twin ? W('Гелий и протоны', `Ядра гелия ${where}, протоны ${sec2.name}`, [hot('helium', 45, 5.5), hot('proton', 45, 8, sec2), slow(40)], { two: true })
+      : W('Ядра гелия', `Ядра гелия ${where}`, [hot('helium', 55, 5.5), slow(40)]);
     case 5: return W('Мало энергии', `Энергия восстанавливается втрое медленнее. Протоны ${where}`, [hot('proton', 70, 8), slow(40)], { regen: STORM.regen / 3 });
-    case 6: return W('Очень быстрые протоны', `Протоны вдвое быстрее ${where}: модулю нужна сила 3`, [hot('proton', 70, 11)]);
+    case 6: return W('Очень быстрые протоны', `Протоны вдвое быстрее ${where}: модулю нужна сила 3${two3}`, [hot('proton', 70, 11)]);
     case 7: return W('Два потока', `Сразу два потока: ${where} и ${sec2.name}`, [hot('proton', 55, 8), hot('proton', 55, 8, sec2)], { two: true });
-    case 8: return W('Тяжёлый ветер', `Быстрые ядра гелия ${where}: нужна сила 3`, [hot('helium', 55, 6.5), slow(30)]);
+    case 8: return W('Тяжёлый ветер', `Быстрые ядра гелия ${where}: нужна сила 3${two3}`, [hot('helium', 55, 6.5), slow(30)]);
     default: return W('Супербуря', `Супербуря: протоны ${where}, гелий ${sec2.name}`, [
       hot('proton', 70, 9), hot('electron', 40, 20 / fast), hot('helium', 40, 6, sec2), slow(40)], { duration: 4, radius: 0.4, two: true });
   }
@@ -75,6 +94,8 @@ export function stormWave(n, seed = 1) {
 
 /** Где стоит модуль, закрывающий сектор (для подсказок и проверки). */
 export const SECTOR_SLOT = Object.fromEntries(SECTORS.map((s) => [s.key, s.slot]));
+/** Куда ставить второй модуль «за первым» для тяжёлых потоков (выше по широте, на том же пути). */
+export const SECTOR_STACK = { front: 's15_0', near: 's15_45', far: 's15_315', north: 's45_0', south: 's-45_0' };
 
 function side(y) { return y > 0.5 ? 'выше экватора' : y > 0 ? 'чуть выше экватора' : y > -0.5 ? 'чуть ниже экватора' : 'ниже экватора'; }
 
@@ -82,7 +103,7 @@ function side(y) { return y > 0.5 ? 'выше экватора' : y > 0 ? 'чу�
 export function stormLevel(w) { return { ...STORM_LEVEL, wave: w.wave }; }
 
 /** Урон и очки по итогам волны (или по приросту за кадр): доли энергии волны. */
-export function stormDamage(n) { return 0.25 + 0.015 * Math.min(n, 20); }
+export function stormDamage(n) { return 0.3 + 0.03 * Math.min(n, 20); } // растёт с номером волны: утечки к концу дороже
 export function stormPoints(n) { return 1000 * (1 + 0.15 * (n - 1)); }
 
 /** Указатели потоков волны: откуда и куда, опасный или нет (одинаковые не повторяем). */

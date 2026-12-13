@@ -1,21 +1,53 @@
-// Баланс «Солнечного шторма»: доля энергии волны в поверхность (урон) и в овалы (очки)
-// без модулей, с одним модулем-щитом в нужном секторе и со статичной «стеной» из трёх модулей силы 2.
+// Баланс «Солнечного шторма»: на какой волне гибнет атмосфера при разной игре.
+//   нет     — без модулей;
+//   стена   — три модуля силы 2 по сторонам Земли, ни разу не тронутые (лучшая неподвижная раскладка
+//             из перебора 1 100 вариантов; её нашёл и ревьюер);
+//   эксперт — перед каждой волной щит силы 3 в секторе каждого потока (один поток — можно второй модуль за первым),
+//             направление поля — лучшее из четырёх.
+// Запуск: node scripts/storm-calib.mjs [волн=24] [seed,seed,...]
 import { runHeadless } from '../src/game/wave.js';
-import { stormWave, stormLevel, stormDamage, SECTOR_SLOT } from '../src/game/storm.js';
+import { stormWave, stormLevel, stormDamage, SECTOR_SLOT, SECTOR_STACK, STORM } from '../src/game/storm.js';
 
-const N = +(process.argv[2] ?? 10), seed = +(process.argv[3] ?? 1);
-const f = (x) => `${Math.round(x * 100)}%`.padStart(4);
-const wall = [{ slot: 's0_0', axis: 2, strength: 2 }, { slot: 's0_45', axis: 2, strength: 2 }, { slot: 's0_315', axis: 2, strength: 2 }];
-let hpNone = 1, hpWall = 1;
-for (let n = 1; n <= N; n++) {
-  const w = stormWave(n, seed);
-  const lv = stormLevel(w);
-  const run = (layout) => { const { score: s } = runHeadless(lv, layout); const T = s.totalEnergy || 1; return { o: (s.north + s.south) / T, s: s.surface / T }; };
-  const none = run([]);
-  const shield = [{ slot: SECTOR_SLOT[w.sector], axis: 2, strength: 3 }];
-  if (w.sector2) shield.push({ slot: SECTOR_SLOT[w.sector2], axis: 2, strength: 3 });
-  const one = run(shield);
-  const wl = run(wall);
-  hpNone -= none.s * stormDamage(n); hpWall -= wl.s * stormDamage(n);
-  console.log(`${String(n).padStart(2)} ${w.title.padEnd(22)} ${w.sector.padEnd(5)} | нет: урон ${f(none.s * stormDamage(n))} | щит: урон ${f(one.s * stormDamage(n))} овал ${f(one.o)} | стена: урон ${f(wl.s * stormDamage(n))} | атм. без модулей ${f(Math.max(0, hpNone))}, стена ${f(Math.max(0, hpWall))}`);
+const MAXN = +(process.argv[2] ?? 24);
+const seeds = (process.argv[3] ?? '1,2,3,4,5,11,22,33,44,55').split(',').map(Number);
+const quick = (lv) => ({ ...lv, wave: { ...lv.wave, groups: lv.wave.groups.map((g) => ({ ...g, count: Math.max(8, Math.round(g.count / 3)) })) } });
+export const WALL = [{ slot: 's0_0', axis: 2, strength: 2 }, { slot: 's0_45', axis: 2, strength: 2 }, { slot: 's0_315', axis: 2, strength: 2 }];
+
+export function expert(w) {
+  const lv = quick(stormLevel(w));
+  const slots = [SECTOR_SLOT[w.sector], ...(w.sector2 ? [SECTOR_SLOT[w.sector2]] : [])];
+  const axes = [2, 3, 4, 5];
+  const combos = slots.length === 1 ? axes.map((a) => [a]) : axes.flatMap((a) => axes.map((b) => [a, b]));
+  const lays = combos.map((c) => slots.map((slot, i) => ({ slot, axis: c[i], strength: 3 })));
+  if (slots.length === 1) for (const a of axes) lays.push([{ slot: slots[0], axis: a, strength: 3 }, { slot: SECTOR_STACK[w.sector], axis: a, strength: 3 }]);
+  let best = null, bd = Infinity;
+  for (const lay of lays) {
+    const s = runHeadless(lv, lay).score;
+    const d = s.surface / (s.totalEnergy || 1);
+    if (d < bd) { bd = d; best = lay; }
+  }
+  return best;
+}
+
+/** На какой волне атмосфера кончается (MAXN + 1 — дожила), и сколько её осталось. */
+export function survive(seed, policy, maxN = MAXN) {
+  let hp = 1;
+  for (let n = 1; n <= maxN; n++) {
+    const w = stormWave(n, seed);
+    const { score: s } = runHeadless(stormLevel(w), policy(w));
+    const dmg = (s.surface / (s.totalEnergy || 1)) * stormDamage(n);
+    hp -= dmg;
+    if (hp <= 0) return { died: n, hp: 0 };
+    if (dmg < STORM.clean) hp = Math.min(1, hp + STORM.heal);
+  }
+  return { died: maxN + 1, hp };
+}
+
+if (import.meta.url === `file://${process.argv[1]}`) {
+  const policies = { 'нет': () => [], 'стена': () => WALL, 'эксперт': expert };
+  for (const [name, p] of Object.entries(policies)) {
+    const r = seeds.map((s) => survive(s, p));
+    const avg = r.reduce((a, x) => a + Math.min(x.died, MAXN), 0) / r.length;
+    console.log(`${name.padEnd(8)} средн. ${avg.toFixed(1)} | ${r.map((x) => (x.died > MAXN ? `жив(${Math.round(x.hp * 100)}%)` : x.died)).join(' ')}`);
+  }
 }
