@@ -133,7 +133,7 @@ export function createHud(root, actions) {
     <div class="t-effect"></div>
     <div class="t-row"><span class="t-lab">Поле</span><button class="sq" data-a="rotL" title="Повернуть (Q)">⟲</button><button class="sq" data-a="rotR" title="Повернуть (E)">⟳</button><span class="t-note">Q / E · колесо</span></div>
     <div class="t-row"><span class="t-lab">Сила</span><button class="sq" data-s="1">1</button><button class="sq" data-s="2">2</button><button class="sq" data-s="3">3</button></div>
-    <div class="t-note">ЛКМ по слоту — поставить · ПКМ — убрать · клик по частице — лаборатория</div></div>`);
+    <div class="t-note">ЛКМ по слоту — поставить · тяни модуль — двигать куда угодно · ПКМ — убрать · клик по частице — лаборатория</div></div>`);
   const dock = h(`<div class="dock">
     <button class="launch" data-a="wave">${ICONS.play}<span>Пуск волны</span><kbd>Пробел</kbd></button>
     <div class="dock-sep"></div>
@@ -153,8 +153,14 @@ export function createHud(root, actions) {
   const demo = h(`<div class="demo-badge hidden">ПОКАЗ · <kbd>[</kbd> <kbd>]</kbd> уровни · <kbd>D</kbd> выход</div>`);
   const flash = h(`<div class="flip-flash"></div>`);
   const hitFx = h(`<div class="hit-flash"></div>`);
-  const cine = h(`<div class="cine hidden"><div class="cine-bar top"></div><div class="cine-bar bottom"></div>
-    <div class="cine-title"><div class="cine-eyebrow"></div><div class="cine-h"></div><div class="cine-stars"></div><div class="cine-skip">Пробел — дальше</div></div></div>`);
+  const cine = h(`<div class="cine hidden">
+    <div class="cine-vig"></div><div class="cine-grain"></div>
+    <div class="cine-bar top"><span class="cb-rec"><i></i><span class="cb-src">Борт «Aurora» · прямая трансляция</span></span><span class="cb-loc"></span><span class="cb-tc">T+00:00:00</span></div>
+    <div class="cine-bar bottom"><div class="cine-sub"></div>
+      <div class="cine-skip"><svg viewBox="0 0 20 20" aria-hidden="true"><circle class="sk-bg" cx="10" cy="10" r="8"/><circle class="sk-fg" cx="10" cy="10" r="8" pathLength="1"/></svg><span>Пробел — пропустить</span></div></div>
+    <div class="cine-title"><div class="cine-eyebrow"></div><div class="cine-h"></div><div class="cine-rule"></div><div class="cine-tag"></div><div class="cine-stars"></div></div>
+    <div class="cine-flash"></div></div>`);
+  const banner = h(`<div class="banner hidden"><div class="bn-eyebrow"></div><div class="bn-title"></div><i class="bn-streak"></i></div>`);
   const result = h(`<div class="overlay result hidden"><div class="panel card debrief">
     <div class="eyebrow r-eyebrow"></div><h2></h2><div class="stars"></div>
     <div class="r-sci hidden"></div>
@@ -164,7 +170,7 @@ export function createHud(root, actions) {
     <div class="row r-buttons"><button data-a="restart">Ещё раз <kbd>R</kbd></button><button data-a="levels">Карта миссий</button><button class="primary magnet" data-a="next">Следующая миссия <kbd>Enter</kbd></button></div></div></div>`);
   const hud = [info, meter, center, tool, dock, side];
   for (const el of hud) el.classList.add('hud-el');
-  for (const el of [...hud, result, alert, demo, flash, cine, hitFx]) root.appendChild(el);
+  for (const el of [...hud, result, alert, demo, flash, banner, cine, hitFx]) root.appendChild(el);
 
   root.addEventListener('click', (e) => {
     const b = e.target.closest('button');
@@ -177,6 +183,16 @@ export function createHud(root, actions) {
     b.blur();
   });
 
+  let cutTimers = [], cutRaf = 0, bannerTimer = 0;
+  const WHO = { 'ЦУП': 'cup', 'Наука': 'sci', 'Борт': 'ship', 'Обсерватория': 'obs' };
+  function clearCut() { cutTimers.forEach(clearTimeout); cutTimers = []; cancelAnimationFrame(cutRaf); }
+  /** Субтитр: прошлая строка уходит вверх, новая проявляется по словам. */
+  function subtitle(who, text) {
+    const box = cine.querySelector('.cine-sub');
+    for (const old of box.children) { old.classList.add('out'); setTimeout(() => old.remove(), 500); }
+    const line = h(`<div class="sl"><b class="who w-${WHO[who] ?? 'cup'}">${who}</b><span class="st">${text.split(' ').map((w, i) => `<span class="sw" style="--i:${i}">${w}</span>`).join(' ')}</span></div>`);
+    box.appendChild(line);
+  }
   let commsTimer = 0, alertTimer = 0, level = null, barEls = [], tl = null;
   let lastRes = null; // итог прошлой попытки на этой миссии — для сравнения «было → стало»
   const comms = center.querySelector('.comms');
@@ -396,17 +412,46 @@ export function createHud(root, actions) {
       this.hideComms();
       result.querySelector('button').focus();
     },
-    /** Кадр победы: полосы кино, интерфейс уходит, крупный заголовок и звёзды. */
-    cine(eyebrow, title, stars) {
+    /** Катсцена: полосы кино, таймкод, титр, субтитры с говорящими, кольцо «пропустить».
+     *  subs — [[секунда, кто, текст]]; dur — длина в секундах; titleOut — когда убрать титр (null — держать). */
+    cut({ kind = 'win', eyebrow = '', title = '', tag = '', stars = null, loc = '', subs = [], dur = 4, titleOut = null, onSub = null }) {
+      clearCut();
+      cine.className = `cine k-${kind}`;
       cine.querySelector('.cine-eyebrow').textContent = eyebrow;
-      cine.querySelector('.cine-h').textContent = title;
-      cine.querySelector('.cine-stars').innerHTML = [1, 2, 3].map((i) => `<b class="${i <= stars ? 'on' : ''}" style="--i:${i}">★</b>`).join('');
-      cine.classList.remove('hidden', 'go'); void cine.offsetWidth; cine.classList.add('go');
+      let ci = 0;
+      cine.querySelector('.cine-h').innerHTML = title.split(' ').map((w) => `<span class="w">${[...w].map((c) => `<span class="ch" style="--i:${ci++}">${c}</span>`).join('')}</span>`).join(' ');
+      cine.querySelector('.cine-tag').textContent = tag;
+      cine.querySelector('.cine-stars').innerHTML = stars == null ? '' : [1, 2, 3].map((i) => `<b class="${i <= stars ? 'on' : ''}" style="--i:${i}">★</b>`).join('');
+      cine.querySelector('.cb-loc').textContent = loc;
+      cine.querySelector('.cine-sub').innerHTML = '';
+      cine.style.setProperty('--dur', `${dur}s`);
+      void cine.offsetWidth; cine.classList.add('go');
       root.classList.add('cine-on');
       this.hideComms();
       alert.classList.add('hidden');
+      for (const [at, who, text] of subs) cutTimers.push(setTimeout(() => { subtitle(who, text); onSub?.(who); }, at * 1000));
+      if (titleOut != null) cutTimers.push(setTimeout(() => cine.classList.add('title-out'), titleOut * 1000));
+      const t0 = performance.now(), tc = cine.querySelector('.cb-tc');
+      const tick = () => {
+        const s = (performance.now() - t0) / 1000;
+        tc.textContent = `T+${pad(Math.floor(s / 60))}:${pad(Math.floor(s % 60))}:${pad(Math.floor((s % 1) * 24))}`;
+        cutRaf = requestAnimationFrame(tick);
+      };
+      tick();
     },
-    endCine() { cine.classList.add('hidden'); cine.classList.remove('go'); root.classList.remove('cine-on'); },
+    /** Монтажная склейка: короткая вспышка между планами. */
+    cutFlash() { const f = cine.querySelector('.cine-flash'); f.classList.remove('go'); void f.offsetWidth; f.classList.add('go'); },
+    endCut() { clearCut(); cine.className = 'cine hidden'; root.classList.remove('cine-on'); },
+    get cutOn() { return !cine.classList.contains('hidden'); },
+    /** Баннер поверх сцены: «Волна 4», «Буря», «Сияние». Не мешает управлению. */
+    banner(eyebrow, title, kind = 'calm', ms = 1900) {
+      banner.querySelector('.bn-eyebrow').textContent = eyebrow;
+      banner.querySelector('.bn-title').textContent = title;
+      banner.className = `banner b-${kind}`;
+      void banner.offsetWidth; banner.classList.add('go');
+      clearTimeout(bannerTimer);
+      bannerTimer = setTimeout(() => banner.classList.add('hidden'), ms);
+    },
     hideComms() { clearTimeout(commsTimer); comms.style.opacity = 0; },
     get resultOpen() { return !result.classList.contains('hidden'); },
     toast(msg, ms = 2200) { say('Станция', msg, ms); },

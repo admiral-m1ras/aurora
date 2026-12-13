@@ -49,6 +49,15 @@ export class LevelState {
     this.selected = keyOf(slot, kind);
     return true;
   }
+  /** Переносит модуль в другую точку. Нельзя туда, где уже стоит модуль того же вида. */
+  move(key, slot) {
+    const m = this.find(key);
+    const kind = m?.kind ?? 'B';
+    if (!m || !SLOT_BY_ID[slot] || m.slot === slot || this.at(slot, kind)) return false;
+    m.slot = slot;
+    if (this.selected === key) this.selected = keyOf(slot, kind);
+    return true;
+  }
   remove(key) {
     const n = this.layout.length;
     this.layout = this.layout.filter((m) => keyOf(m.slot, m.kind ?? 'B') !== key);
