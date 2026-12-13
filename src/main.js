@@ -34,7 +34,7 @@ import { createMenus } from './ui/menu.js';
 import { runIntro, initCursor } from './ui/fx.js';
 import { loadFonts } from './ui/fonts.js';
 import { createCoach } from './ui/coach.js';
-import { BRIEFINGS } from './game/briefings.js';
+import { BRIEFINGS, SCRIPT } from './game/briefings.js';
 import { createLabPanel } from './ui/lab.js';
 import { createAudio } from './audio/audio.js';
 
@@ -242,7 +242,8 @@ function boot() {
     controls.target.set(-4, 0, 0);
     flyTo('side', demo ? 0.8 : 2.4, 2.5);
     if (brief && !demo && !lv.sandbox && !lv.storm) showBriefing();
-    else if (lv.storm) hud.comms('Солнечный шторм. Красный пунктир — поток, который пробьёт атмосферу: поставь модуль на его пути. Пробел — начать', 5200);
+    else if (lv.storm) introCut(() => hud.comms('Солнечный шторм. Красный пунктир — поток, который пробьёт атмосферу: поставь модуль на его пути. Пробел — начать', 5200));
+    else if (demo && !lv.sandbox) introCut(() => hud.toast(`Миссия ${lv.id}: ${lv.name} · раскладка готова, Пробел — волна`, 2600));
     else hud.toast(lv.sandbox ? 'Песочница: ставь модули и запускай волну' : `Миссия ${lv.id}: ${lv.name}${demo ? ' · раскладка готова, Пробел — волна' : ''}`, 2600);
     try { history.replaceState(null, '', lv.storm ? '?storm' : lv.sandbox ? '?sandbox' : `?level=${lv.id}`); } catch { /* file:// */ }
   }
@@ -251,6 +252,10 @@ function boot() {
   function beginMission() {
     menus.hideAll();
     hud.setVisible(true);
+    introCut(beginCoach);
+  }
+  function beginCoach() {
+    if (mode !== 'play') return;
     const seen = progress.seen ?? (progress.seen = {});
     const slotAt = (id, r = 30) => () => { const v = new THREE.Vector3(...SLOT_BY_ID[id].pos).project(camera); return [((v.x + 1) / 2) * innerWidth, ((1 - v.y) / 2) * innerHeight, r]; };
     const rectAt = (name, under) => () => { const r = hud.rectOf(name); return r ? [r.left + r.width / 2, under ? r.bottom - 8 : r.top + r.height / 2, under ? r.height / 2 + 10 : Math.min(70, Math.max(r.width, r.height) / 2 + 6)] : null; };
@@ -393,7 +398,9 @@ function boot() {
     sun.flare();
     audio.wave();
     audio.mood(w.kind === 9 || w.kind === 8 ? 'storm' : 'calm');
-    hud.comms(`Волна ${storm.n}: ${w.title}. ${w.regen < STORM.regen ? 'Энергия восстанавливается медленно.' : ''}`, 2600);
+    if (w.regen < STORM.regen) hud.comms(`Волна ${storm.n}: энергия модулей восстанавливается медленно.`, 2600);
+    hud.banner(`Волна ${storm.n}`, w.title, w.kind >= 6 ? 'storm' : 'calm');
+    shake = Math.max(shake, w.kind >= 6 ? 0.5 : 0.25);
   }
   function stormTick(dt) {
     storm.energy = Math.min(STORM.energyMax, storm.energy + storm.regen * dt);
@@ -411,7 +418,7 @@ function boot() {
     const ov = sc.north + sc.south;
     if (ov > storm.lastOval) { storm.score += ((ov - storm.lastOval) / T) * stormPoints(storm.n); storm.lastOval = ov; }
     // вспышка по краям не чаще нескольких раз в секунду: сила — по накопленному урону
-    if (storm.hitAcc > 0.004) { hud.hit(storm.hitAcc * 20); audio.tick(); storm.hitAcc = 0; }
+    if (storm.hitAcc > 0.004) { hud.hit(storm.hitAcc * 20); audio.tick(); shake = Math.max(shake, Math.min(0.6, storm.hitAcc * 25)); storm.hitAcc = 0; }
     planet.setAtmosphere(Math.max(0, storm.hp));
     if (storm.hp <= 0) stormOver();
   }
@@ -443,31 +450,123 @@ function boot() {
     audio.mood('calm');
     planet.setAtmosphere(0);
     stormHud();
-    hud.showStormResult({
-      survived: storm.n - 1, score: storm.score, best, newBest,
+    const n = storm.n - 1, score = Math.round(storm.score);
+    const showRes = () => hud.showStormResult({
+      survived: n, score: storm.score, best, newBest,
       explain: 'Магнитное поле Земли само заворачивает медленный ветер: радиус дуги r = m·v⊥ / (|q|·B) мал, частица уходит вдоль линий поля. У быстрых протонов и тяжёлых ядер гелия радиус больше Земли — их отводят модули. Поле, наведённое на поток, гнёт его так же, как в миссиях.',
     });
+    // катсцена конца шторма: камера отъезжает, планета без атмосферы
+    const lines = [['ЦУП', `Атмосфера потеряна. Отражено волн: ${n}. Счёт — ${score}.`]];
+    if (newBest && !demo) lines.push(['Борт', 'Это новый рекорд станции.']);
+    lines.push(['Наука', 'Без магнитного щита быстрые частицы срывают верхние слои — так когда-то Марс потерял свою атмосферу.']);
+    const { subs, end } = subsTimeline(demo ? lines.slice(0, 1) : lines, 1.2);
+    const D = Math.max(demo ? 3 : 4.5, end + 0.3);
+    shake = 1;
+    playCut({ kind: 'over', dur: D, subs, onSub: () => audio.blip(), eyebrow: `Солнечный шторм · волна ${storm.n}`, title: 'Атмосфера потеряна', loc: 'орбита Земли' },
+      [{ at: 0, to: [[-7, 3.4, 14], [-0.6, 0, 0]], dur: D, fov: [fovBase, fovBase + 6] }], showRes);
     syncToggles();
   }
 
-  /** Кадр победы: полосы кино, интерфейс уходит, камера у сияния, крупный заголовок; потом карточка итога.
-   *  Пробел, Enter, Esc или клик — сразу к карточке. */
+  // --- Катсцены: вступление миссии, кадр победы, финал, шторм. Пробел, Enter, Esc или клик — пропустить.
   let cine = null;
-  function startCine(res, then) {
-    hud.cine(`Миссия выполнена · ${String(level.id).padStart(2, '0')}`, winTitle(level), res.stars);
-    audio.climax();
-    cine = { then, timer: setTimeout(endCine, demo ? 2600 : 3400) };
+  const fovBase = camera.fov;
+  let fovAnim = null, shake = 0;
+  const shakeOff = new THREE.Vector3();
+  const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)').matches;
+  /** Субтитры по очереди: время на строку — по длине текста, как в кино. */
+  function subsTimeline(lines, start = 1.1) {
+    let t = start;
+    const out = lines.map(([who, text]) => { const at = t; t += Math.min(3.8, 1.2 + text.length * 0.042); return [at, who, text]; });
+    return { subs: out, end: t };
   }
-  function endCine() {
+  /** shots: [{ at, cut: [pos, target] | null, to: [pos, target], dur, arc, fov: [from, to] }] */
+  function playCut(opts, shots, then, onSkip) {
+    cancelCine();
+    hud.cut(opts);
+    moduleView.setSlotsVisible(false);
+    cine = { then, onSkip, timers: [] };
+    for (const sh of shots) {
+      const run = () => {
+        if (sh.cut) { fly = null; camera.position.set(...sh.cut[0]); controls.target.set(...sh.cut[1]); controls.autoRotate = false; if (sh.at > 0) { hud.cutFlash(); audio.hit(); } }
+        if (sh.to) flyToPos(sh.to[0], sh.to[1], sh.dur, sh.arc ?? 0);
+        if (sh.after) { if (fly) fly.after = sh.after; else sh.after(); }
+        if (sh.fov) fovAnim = { from: sh.fov[0], to: sh.fov[1], t: 0, dur: sh.fovDur ?? sh.dur };
+      };
+      if (sh.at <= 0) run(); else cine.timers.push(setTimeout(run, sh.at * 1000));
+    }
+    cine.timers.push(setTimeout(() => endCine(false), opts.dur * 1000));
+  }
+  function endCine(skipped = true) {
     if (!cine) return;
-    clearTimeout(cine.timer);
-    const then = cine.then;
+    const { then, onSkip, timers } = cine;
+    timers.forEach(clearTimeout);
     cine = null;
-    hud.endCine();
-    then();
+    hud.endCut();
+    if (mode === 'play' && !clean) moduleView.setSlotsVisible(true);
+    fovAnim = camera.fov !== fovBase ? { from: camera.fov, to: fovBase, t: 0, dur: 0.9 } : null; // объектив возвращается плавно
+    if (skipped && onSkip) onSkip();
+    then && then();
   }
-  function cancelCine() { if (!cine) return; clearTimeout(cine.timer); cine = null; hud.endCine(); }
-
+  function cancelCine() { if (!cine) return; cine.timers.forEach(clearTimeout); cine = null; hud.endCut(); resetFov(); if (mode === 'play' && !clean) moduleView.setSlotsVisible(true); }
+  function resetFov() { fovAnim = null; if (camera.fov !== fovBase) { camera.fov = fovBase; camera.updateProjectionMatrix(); } }
+  const PLANET_LOC = { earth: 'орбита Земли', mars: 'орбита Марса', jupiter: 'орбита Юпитера', saturn: 'орбита Сатурна', uranus: 'орбита Урана', neptune: 'орбита Нептуна' };
+  /** Планы вступления: широкий от Солнца → склейка на полюс → облёт к рабочему виду. */
+  function introShots(D) {
+    const ax = new THREE.Vector3(...field.axis);
+    const a = ax.y >= 0 ? ax : ax.clone().negate();
+    const side = new THREE.Vector3(-0.7, 0, 0.7).addScaledVector(a, -new THREE.Vector3(-0.7, 0, 0.7).dot(a)).normalize();
+    const p1 = a.clone().multiplyScalar(4.6).addScaledVector(side, 3.6), p1b = a.clone().multiplyScalar(4).addScaledVector(side, 4.4).add(new THREE.Vector3(0, 0, 0.8));
+    const tg = a.clone().multiplyScalar(0.7);
+    const sideP = PRESETS.side;
+    return [
+      { at: 0, cut: [[-17, 1.2, 4.5], [0, 0, 0]], to: [[-12, 2.6, 8.5], [-0.5, 0, 0]], dur: D * 0.42, fov: [28, 38] },
+      { at: D * 0.42, cut: [p1.toArray(), tg.toArray()], to: [p1b.toArray(), tg.toArray()], dur: D * 0.3, fov: [36, 40] },
+      { at: D * 0.72, to: [sideP.pos, sideP.target], dur: D * 0.28, arc: 1.6, fov: [40, fovBase] },
+    ];
+  }
+  function introCut(then) {
+    const isStorm = !!level.storm;
+    const lines = (isStorm ? SCRIPT.storm : SCRIPT[level.id])?.intro ?? [];
+    const { subs, end } = subsTimeline(demo ? lines.slice(0, 1) : lines, demo ? 0.8 : 1.3);
+    const D = Math.max(demo ? 3.2 : 5, end + 0.4);
+    sun.flare();
+    audio.intro(isStorm);
+    playCut({ onSub: () => audio.blip(),
+      kind: isStorm ? 'storm' : 'intro', dur: D, titleOut: Math.min(3.2, D * 0.45), subs,
+      eyebrow: isStorm ? 'Режим выживания · Земля' : `Миссия ${String(level.id).padStart(2, '0')} · ${planetDef.name}`,
+      title: isStorm ? 'Солнечный шторм' : level.name, tag: isStorm ? 'держи атмосферу' : '', loc: isStorm ? 'орбита Земли · выброс' : PLANET_LOC[planetDef.key] ?? '',
+    }, introShots(D), then, () => flyTo('side', 0.7));
+    cine.intro = true;
+  }
+  /** Кадр победы: камера у сияния, титр, звёзды, субтитры с итогом; на миссии 10 — финал. */
+  function startCine(res, then) {
+    const lines = [];
+    const g = level.goal;
+    const v = Math.round(res.value * 100);
+    if (res.split) lines.push(['Наука', `Протонов на севере — ${Math.round(res.split[0] * 100)}%, электронов на юге — ${Math.round(res.split[1] * 100)}%.`]);
+    else if (g.type === 'shield') lines.push(['Борт', `До цели дошло ${v}% энергии потока. Допуск — ${Math.round(g.target * 100)}%.`]);
+    else if (g.type === 'selector') lines.push(['Борт', `В детекторе ${v}% нужных частиц. Лишних — ${Math.round((res.bad ?? 0) * 100)}%.`]);
+    else lines.push(['Борт', `В овал дошло ${v}% энергии волны. Цель — ${Math.round(g.target * 100)}%.`]);
+    lines.push(...(SCRIPT[level.id]?.win ?? []));
+    const finale = !demo && level.id === LEVELS[LEVELS.length - 1].id;
+    if (finale) lines.push(...SCRIPT[level.id].finale);
+    const { subs, end } = subsTimeline(demo ? lines.slice(0, 2) : lines, 1.6);
+    const D = Math.max(demo ? 3.6 : 5.2, end + 0.3);
+    const opts = {
+      kind: finale ? 'finale' : 'win', dur: D, subs, stars: res.stars, onSub: () => audio.blip(),
+      eyebrow: finale ? 'Финал · миссия 10' : `Миссия выполнена · ${String(level.id).padStart(2, '0')}`,
+      title: winTitle(level), loc: PLANET_LOC[planetDef.key] ?? '',
+      titleOut: finale ? 4.2 : null,
+    };
+    // финал: после титра — общий облёт планеты, потом дальний план от Солнца
+    const shots = finale ? [
+      { at: 4.4, cut: [[-3.6, 2.6, 11.5], [0, 0.2, 0]], to: [[-0.8, 3.6, 12.4], [0, 0.2, 0]], dur: 4.8, fov: [fovBase + 4, fovBase] },
+      { at: 9.4, cut: [[-10, 1.4, 3.6], [0, 0.1, 0]], to: [[-11.5, 2.6, 7], [0, 0.1, 0]], dur: D - 9.4, fov: [30, 36] },
+    ] : [];
+    playCut(opts, shots, then);
+    if (!finale) fovAnim = { from: fovBase, to: fovBase + 6, t: 0, dur: D }; // медленный отъезд: в кадр входит вся планета
+    audio.climax();
+  }
   function startWave() {
     if (storm) {
       if (storm.over) { restart(); return; }
@@ -559,7 +658,7 @@ function boot() {
     } else { audio.lose(); if (wasFollowing) flyTo('side', 1.4, 0.6); }
     const idx = LEVELS.indexOf(level);
     const showCard = () => hud.showResult(res, idx >= 0 && idx < LEVELS.length - 1, BRIEFINGS[level.id]?.debrief);
-    if (res.win) startCine(res, showCard); else showCard();
+    if (res.win) startCine(res, () => { if (mode === 'play') victoryShot(true, 0.9); showCard(); }); else showCard();
     if (counts && res.win && level.id === 1) { progress.seen = { ...(progress.seen ?? {}), tutorial: true }; saveProgress(progress); }
     syncToggles();
   }
@@ -643,6 +742,7 @@ function boot() {
     hud.flipFlash(sign);
     particleView.setSign(sign);
     shock.fire(planet.group.position, sign);
+    shake = Math.max(shake, 0.4);
     audio.flip();
     hud.toast(sign < 0 ? 'Закон перевёрнут: F = q·(E − v×B). Закрутка сменилась на обратную' : 'Закон снова обычный: F = q·(E + v×B)', 2600);
     if (level.goal.parts && phase === 'running' && sign < 0 && !announced.has('flipok')) { announced.add('flipok'); hud.alert('Закон перевёрнут', 'Буря закрутится в обратную сторону', 1800, 'calm'); }
@@ -764,22 +864,22 @@ function boot() {
     controls.autoRotate = false;
     fly = { t: 0, dur, arc, from: camera.position.clone(), fromT: controls.target.clone(), to: new THREE.Vector3(...pos), toT: new THREE.Vector3(...target) };
   }
-  /** Кадр победы: камера уходит к овалу, где горит сияние, и медленно облетает планету. */
-  function victoryShot() {
+  /** Кадр победы: камера уходит к овалу, где горит сияние, и медленно облетает планету.
+   *  forCard — сдвиг вверх, чтобы карточка итога не закрывала планету; без него — планета целиком в кадре катсцены. */
+  function victoryShot(forCard = false, dur = 1.8) {
     const g = level.goal;
     const ax = new THREE.Vector3(...field.axis);
     const pole = (g.type === 'aurora' && g.pole === 'south') ? -1 : 1;
     const auroraGoal = (g.type === 'aurora' || g.type === 'split') && planetDef.B0 > 0;
+    const lift = new THREE.Vector3(0, forCard ? 1.4 : 0.55, 0);
     if (auroraGoal && !(g.pole === 'both' || g.type === 'split')) {
       const a = ax.clone().multiplyScalar(pole);
       const side = new THREE.Vector3(-0.6, 0, 0.8).addScaledVector(a, -new THREE.Vector3(-0.6, 0, 0.8).dot(a)).normalize();
-      // сверху-сбоку на овал; сдвиг вверх опускает планету в кадре ниже карточки результата
-      const lift = new THREE.Vector3(0, 1.4, 0);
-      const pos = a.clone().multiplyScalar(5.2).addScaledVector(side, 3.2).add(lift);
+      const pos = a.clone().multiplyScalar(forCard ? 5.2 : 5.6).addScaledVector(side, forCard ? 3.2 : 3.8).add(lift);
       const tgt = a.clone().multiplyScalar(0.8).add(lift);
-      flyToPos(pos.toArray(), tgt.toArray(), 1.8, 0.6);
+      flyToPos(pos.toArray(), tgt.toArray(), dur, forCard ? 0 : 0.6);
     } else {
-      flyToPos([-5.5, 2.2, 8.5], [-0.6, 0, 0], 1.8, 0.8);
+      flyToPos(forCard ? [-5.5, 2.2, 8.5] : [-5.8, 1.6, 9.6], forCard ? [-0.6, 0, 0] : [-0.6, 0.45, 0], dur, forCard ? 0 : 0.8);
     }
     fly.after = () => { controls.autoRotate = true; };
   }
@@ -917,7 +1017,8 @@ function boot() {
   }
   const canvas = renderer.domElement;
   canvas.addEventListener('pointermove', (e) => pick(e));
-  window.addEventListener('pointerdown', () => { if (cine) endCine(); }, true);
+  // клик по катсцене только пропускает её: в игру он не проходит (камера уже улетает, слот под курсором другой)
+  window.addEventListener('pointerdown', (e) => { if (!cine) return; e.stopPropagation(); e.preventDefault(); downAt = null; endCine(); }, true);
   canvas.addEventListener('pointerdown', (e) => { downAt = [e.clientX, e.clientY, e.button]; if (mode === 'play') controls.autoRotate = false; });
   canvas.addEventListener('pointerup', (e) => {
     if (!downAt || Math.hypot(e.clientX - downAt[0], e.clientY - downAt[1]) > 5) { downAt = null; return; }
@@ -978,7 +1079,14 @@ function boot() {
     const k = e.code;
     if (k === 'KeyM') { toggleMute(); return; }
     if (k === 'Backquote') { quality.toggleOverlay(); return; }
-    if (cine && (k === 'Space' || k === 'Enter' || k === 'NumpadEnter' || k === 'Escape')) { e.preventDefault(); endCine(); return; }
+    if (cine && (k === 'Space' || k === 'Enter' || k === 'NumpadEnter' || k === 'Escape')) {
+      e.preventDefault();
+      const intro = cine.intro;
+      endCine();
+      // режим показа: Пробел на вступлении — сразу волна, как в сценарии выступления
+      if (intro && demo && k === 'Space' && mode === 'play') startWave();
+      return;
+    }
     if (k === 'Escape') {
       if (follow) stopFollow(true);
       else if (lab.open) closeLab();
@@ -1072,6 +1180,18 @@ function boot() {
     if (follow) updateFollow(dt);
     else if (followWait) updateFollowWait(dt);
     controls.update();
+    // объектив катсцены: плавный наезд или отъезд
+    if (fovAnim) {
+      fovAnim.t = Math.min(1, fovAnim.t + dt / Math.max(0.01, fovAnim.dur));
+      const k = fovAnim.t * fovAnim.t * (3 - 2 * fovAnim.t);
+      camera.fov = fovAnim.from + (fovAnim.to - fovAnim.from) * k;
+      camera.updateProjectionMatrix();
+      if (fovAnim.t >= 1) fovAnim = null;
+    }
+    // тряска: смещение только на время отрисовки кадра, OrbitControls его не накапливает
+    const shk = shake > 0.01 && !reducedMotion ? shake * 0.07 : 0;
+    if (shk) shakeOff.set((Math.random() - 0.5) * shk, (Math.random() - 0.5) * shk, (Math.random() - 0.5) * shk);
+    shake *= Math.exp(-dt * 5);
     if (menus.is('brief')) {
       // прицел брифинга — на планете, пока камера подлетает
       const z = +ui.style.zoom || 1;
@@ -1128,12 +1248,15 @@ function boot() {
         auroraLit = true;
         audio.aurora();
         note('aurora', g.parts ? 'Северный овал горит. Теперь — буря.' : 'Есть сияние! Овал набрал цель.');
+        hud.banner('Есть сияние', 'овал набрал цель', 'good', 1700);
       }
       if (g.type === 'shield' && g.protect === 'atmosphere') {
         planet.setAtmosphere(1 - Math.min(1, wave.score.protected / wave.score.totalEnergy / (g.target * 2)));
       }
     }
+    if (shk) camera.position.add(shakeOff);
     post.render();
+    if (shk) camera.position.sub(shakeOff);
     requestAnimationFrame(frame);
   }
 
@@ -1153,6 +1276,8 @@ function boot() {
         announced.add(`${gi}b`);
         hud.setLeverPulse(false);
         hud.comms(sign > 0 ? 'Буря пошла. Закон обычный — она летит в планету.' : 'Буря пошла. Закон перевёрнут — закрутка обратная.', 3000);
+        hud.banner('Буря', sign > 0 ? 'летит в Нептун' : 'уходит мимо', sign > 0 ? 'storm' : 'good');
+        shake = Math.max(shake, 0.45);
       }
     });
   }
