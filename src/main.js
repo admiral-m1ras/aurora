@@ -573,8 +573,10 @@ function boot() {
     else if (demo && mode === 'play' && !level.sandbox && st.used === 0) startLevel(level);
   }
   function jumpLevel(step) {
-    const idx = Math.max(0, LEVELS.indexOf(level));
-    startLevel(LEVELS[(idx + step + LEVELS.length) % LEVELS.length]);
+    // режим показа: после десятой миссии — «Солнечный шторм»
+    const list = [...LEVELS, STORM_LEVEL];
+    const idx = Math.max(0, list.indexOf(level));
+    startLevel(list[(idx + step + list.length) % list.length]);
   }
   function nextLevel() {
     if (!lastWin) return; // после поражения дальше не пускаем — ни кнопкой, ни Enter
@@ -924,7 +926,8 @@ function boot() {
     if (mode !== 'play') return;
     pick(e);
     if (button === 0) {
-      if (phase === 'running' || (phase === 'done' && !hoverSlot && !hoverModule)) {
+      // в шторме модули ставят во время волны: клик по слоту важнее частицы рядом
+      if ((phase === 'running' && !(storm && (hoverSlot || hoverModule))) || (phase === 'done' && !hoverSlot && !hoverModule)) {
         const i = pickParticle(e.clientX, e.clientY);
         if (i >= 0) { openLab(i); audio.tick(); return; }
       }
