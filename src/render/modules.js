@@ -24,7 +24,7 @@ varying vec3 vN; varying vec3 vW;
 void main() {
   vec3 V = normalize(cameraPosition - vW);
   float f = pow(1.0 - abs(dot(normalize(vN), V)), 2.5);
-  gl_FragColor = vec4(color * (0.02 + f * 0.45) * intensity, 1.0);
+  gl_FragColor = vec4(color * (0.015 + f * 0.36) * intensity, 1.0);
 }`;
 
 const COLOR_B = new THREE.Color(0.35, 0.7, 1.0);
