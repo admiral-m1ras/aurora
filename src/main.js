@@ -4,11 +4,11 @@ import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import './ui/style.css';
 import { LEVELS, LEVEL_BY_ID, SANDBOX } from './game/levels.js';
 import { PLANETS } from './game/planets.js';
-import { WaveRun, evaluate, PHYS_DT, FIELD_UNITS, emptyScore, selectorValues, partValues } from './game/wave.js';
+import { WaveRun, evaluate, PHYS_DT, FIELD_UNITS, OVAL_LAT, emptyScore, selectorValues, partValues, levelColliders } from './game/wave.js';
 import { LevelState, loadProgress, saveProgress, keyOf } from './game/state.js';
 import { SLOT_BY_ID, modulesFromLayout } from './game/slots.js';
 import { measure } from './game/lab.js';
-import { buildField } from './physics/fields.js';
+import { buildField, magLatitude } from './physics/fields.js';
 import { ParticleSim, SPECIES } from './physics/sim.js';
 import { createPlanet } from './render/planet.js';
 import { createSun } from './render/sun.js';
@@ -601,16 +601,28 @@ function boot() {
   // --- полёт с частицей: камера идёт следом, чуть сзади и сверху
   let follow = null;
   const fP = new THREE.Vector3(), fV = new THREE.Vector3(), fUp = new THREE.Vector3(), fCam = new THREE.Vector3(), fTgt = new THREE.Vector3();
-  /** Частица для полёта: открытая в лаборатории, иначе самый молодой протон (у него весь путь впереди). */
+  /** Частица для полёта: открытая в лаборатории, иначе молодой протон, который долетит до полярного овала
+   *  (проверяем пробным расчётом той же физикой), чтобы полёт закончился сиянием, а не уходом в космос. */
+  const probe = new ParticleSim(1);
+  function reachesOval(i) {
+    const o = i * 3;
+    probe.reset();
+    const j = probe.spawn(sim.species[i], sim.pos[o], sim.pos[o + 1], sim.pos[o + 2], sim.vel[o], sim.vel[o + 1], sim.vel[o + 2]);
+    const cols = levelColliders(level, planetDef);
+    let end = null;
+    for (let k = 0; k < 120 * 8 && probe.alive[j]; k++) probe.step(PHYS_DT, wave.field, wave.sign, cols, (tag) => { end = tag; });
+    if (end !== 'planet') return false;
+    return Math.abs(magLatitude(wave.field, probe.pos[0], probe.pos[1], probe.pos[2])) >= OVAL_LAT;
+  }
   function followCandidate() {
     if (labIdx >= 0 && sim.alive[labIdx] && sim.uid[labIdx] === labUid) return labIdx;
-    let best = -1, ba = Infinity, bestAny = -1, baa = Infinity;
-    for (let i = 0; i < sim.capacity; i++) {
-      if (!sim.alive[i]) continue;
-      if (sim.age[i] < baa) { baa = sim.age[i]; bestAny = i; }
-      if (sim.species[i] === 0 && sim.age[i] < ba) { ba = sim.age[i]; best = i; }
-    }
-    return best >= 0 ? best : bestAny;
+    const alive = [];
+    for (let i = 0; i < sim.capacity; i++) if (sim.alive[i]) alive.push(i);
+    if (!alive.length) return -1;
+    // протоны вперёд, внутри — от молодых к старым; первые 14 проверяем пробным расчётом
+    alive.sort((a, b) => (sim.species[a] !== 0) - (sim.species[b] !== 0) || sim.age[a] - sim.age[b]);
+    for (const i of alive.slice(0, 14)) if (reachesOval(i)) return i;
+    return alive[0];
   }
   function startFollow() {
     if (mode !== 'play' || phase !== 'running' || !wave) { hud.toast('Полёт с частицей — во время волны: Пробел, затем V'); return; }
