@@ -1064,16 +1064,27 @@ function boot() {
   canvas.addEventListener('pointerdown', (e) => {
     if (e.button !== 0 || mode !== 'play' || cine || follow) return;
     pick(e);
-    if (!hoverModule || (phase === 'running' && !storm)) return;
-    drag = { key: hoverModule, x: e.clientX, y: e.clientY, started: false, lastApply: 0, lastTick: 0, pending: false };
-    controls.enabled = false; // камера не крутится, пока держим модуль
+    const fromSlot = !hoverModule && hoverSlot && st.canPlace(1) ? hoverSlot : null; // из пустой ячейки — поставить и сразу тащить
+    if (!hoverModule && !fromSlot) return;
+    drag = { key: hoverModule, fromSlot, x: e.clientX, y: e.clientY, started: false, lastApply: 0, lastTick: 0, pending: false,
+      blocked: phase === 'running' && !storm };
+    if (!drag.blocked) controls.enabled = false; // камера не крутится, пока держим модуль (во время волны — крутится)
   }, { capture: true });
   function applyDrag() { drag.pending = false; drag.lastApply = performance.now(); layoutChanged(); }
   window.addEventListener('pointermove', (e) => {
     if (!drag) return;
     if (!drag.started) {
       if (Math.hypot(e.clientX - drag.x, e.clientY - drag.y) < 5) return;
-      if (!editable('move') || !st.find(drag.key)) { endDrag(); return; }
+      if (drag.blocked) { if (!waveNotes.has('drag')) { waveNotes.add('drag'); hud.toast('Во время волны модули не трогаем. R — заново, потом двигай.', 2200); } endDrag(); return; }
+      if (drag.fromSlot) {
+        if (!editable('place')) { endDrag(); return; }
+        st.place(drag.fromSlot);
+        drag.key = st.selected;
+        audio.place();
+        coach.event('place');
+        layoutChanged();
+      } else if (!editable('move')) { endDrag(); return; }
+      if (!st.find(drag.key)) { endDrag(); return; }
       drag.started = true;
       drag.shell = SLOT_BY_ID[st.find(drag.key).slot].shell;
       st.selected = drag.key;
