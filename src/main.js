@@ -97,6 +97,7 @@ function boot() {
   let level = null, st = null, planetDef = null, planet = null, aurora = null;
   let wave = null, field = null, phase = 'edit';
   let showPredict = false, slow = false, showLines = false, sign = 1;
+  let peeked = false; // на этой миссии уже видели прогноз траекторий
   let hoverSlot = null, hoverModule = null, previewKey = '';
   let acc = 0, simSteps = 0, auroraLit = false;
   let labUid = 0, labIdx = -1;
@@ -143,7 +144,7 @@ function boot() {
     closeSettings: () => goBack(),
     quality: (q) => { quality.setForced(q); progress.quality = q; saveProgress(progress); menus.setQuality(q); },
     unlockAll: () => { progress.unlockAll = true; saveProgress(progress); hud.toast('Все миссии открыты'); },
-    reset: () => { progress.stars = {}; progress.unlockAll = false; progress.seen = {}; saveProgress(progress); },
+    reset: () => { progress.stars = {}; progress.sci = {}; progress.unlockAll = false; progress.seen = {}; saveProgress(progress); },
     mute: () => toggleMute(),
     credits: () => { returnTo = backFn(); menus.showCredits(); },
     closeCredits: () => goBack(),
@@ -170,6 +171,7 @@ function boot() {
 
   // --- уровни
   function loadLevel(lv) {
+    peeked = false;
     level = lv;
     st = new LevelState(lv);
     const def = PLANETS[lv.planet];
@@ -276,7 +278,7 @@ function boot() {
 
   function openLevels() {
     coach.stop();
-    menus.showMap({ list: LEVELS, stars: progress.stars, unlocked, focus: mode === 'play' && !level.sandbox ? level.id : nextOpenLevel().id });
+    menus.showMap({ list: LEVELS, stars: progress.stars, sci: progress.sci ?? {}, unlocked, focus: mode === 'play' && !level.sandbox ? level.id : nextOpenLevel().id });
   }
   function openPause() { if (mode === 'play') menus.showPause(level); }
   function openDossier() { returnTo = backFn(); menus.showDossier(planetDef.key); }
@@ -389,6 +391,10 @@ function boot() {
       const prev = progress.stars[level.id] ?? 0;
       // в режиме показа раскладки готовые: звёзды и обучение в обычный прогресс не пишем
       if (!demo && res.stars > prev) { progress.stars[level.id] = res.stars; saveProgress(progress); }
+      const sci = progress.sci ?? (progress.sci = {});
+      if (sci[level.id]) res.sci = 'earned';
+      else if (progress.blind && !peeked) { res.sci = 'new'; if (!demo) { sci[level.id] = true; saveProgress(progress); } }
+      else res.sci = progress.blind ? 'peeked' : 'hint';
     } else { audio.lose(); if (wasFollowing) flyTo('side', 1.4, 0.6); }
     const idx = LEVELS.indexOf(level);
     hud.showResult(res, idx >= 0 && idx < LEVELS.length - 1, BRIEFINGS[level.id]?.debrief);
@@ -471,6 +477,7 @@ function boot() {
     hud.setBudget(st, sign);
   }
   function togglePredict() {
+    if (progress.blind) { hud.toast('Режим учёного: прогноз выключен. X — включить'); return; }
     showPredict = !showPredict;
     previewKey = '';
     updateGhost();
@@ -484,7 +491,7 @@ function boot() {
     syncToggles();
   }
   function toggleMute() { menus.setMuteLabels(audio.toggleMute()); }
-  function syncToggles() { hud.setToggles({ predict: showPredict, slow, lines: showLines, running: phase === 'running' }); }
+  function syncToggles() { hud.setToggles({ predict: showPredict, slow, lines: showLines, running: phase === 'running', blind: !!progress.blind }); }
 
   /** Призрак модуля под курсором и живой прогноз траекторий для него. */
   function updateGhost() {
@@ -496,7 +503,7 @@ function boot() {
       moduleView.setGhost(ghost, SLOT_BY_ID[hoverSlot].pos);
     } else moduleView.setGhost(null);
     // прогноз: при наведении на слот или модуль, либо если включён F
-    const wantPreview = phase !== 'running' && (ghost || hoverModule || showPredict);
+    const wantPreview = !progress.blind && phase !== 'running' && (ghost || hoverModule || showPredict);
     const layout = ghost ? [...st.layout, ghost] : st.layout;
     const key = wantPreview ? JSON.stringify(layout) + sign : 'none';
     if (key === previewKey) return;
@@ -504,6 +511,16 @@ function boot() {
     if (!wantPreview) { predictView.show(null); return; }
     const f = ghost ? buildField(planetDef, modulesFromLayout(layout), FIELD_UNITS) : field;
     predictView.show(computePrediction(level, f, sign, planetDef));
+    peeked = true;
+  }
+  /** Режим учёного: прогноз траекторий выключен, победа даёт отметку ◆. */
+  function toggleBlind() {
+    progress.blind = !progress.blind;
+    if (!demo) saveProgress(progress);
+    previewKey = '';
+    updateGhost();
+    syncToggles();
+    hud.toast(progress.blind ? 'Режим учёного: прогноза нет. Рассуждай по правилу F = q·v×B. X — вернуть прогноз' : 'Прогноз снова включён', 3200);
   }
 
   // --- лаборатория
@@ -778,6 +795,7 @@ function boot() {
     else if (k === 'Digit1' || k === 'Digit2' || k === 'Digit3') { setStrength(+k.slice(-1)); coach.event('aim'); }
     else if (k === 'KeyV') startFollow();
     else if (k === 'KeyU') toggleClean();
+    else if (k === 'KeyX') toggleBlind();
     else if (k === 'KeyC') flyTo(presetOrder[(presetIdx + 1) % presetOrder.length]);
     else if ((k === 'Delete' || k === 'Backspace') && st.selected) { if (editable()) { st.remove(st.selected); audio.remove(); layoutChanged(); } }
   });
@@ -785,6 +803,7 @@ function boot() {
   /** На заставке сцена сдвинута вправо, слева — меню. */
   function applyViewOffset() {
     const w = window.innerWidth, hgt = window.innerHeight;
+    ui.classList.toggle('on-title', mode === 'title');
     if (mode === 'title' && w > 900) camera.setViewOffset(w, hgt, -w * 0.22, 0, w, hgt); else camera.clearViewOffset();
     camera.updateProjectionMatrix();
   }
@@ -793,6 +812,13 @@ function boot() {
     renderer.setSize(w, hgt);
     post.setSize(w, hgt);
     camera.aspect = w / hgt;
+    // окно меньше 1280×720 (встраивание на страницу, маленький ноутбук): интерфейс уменьшается целиком,
+    // раскладка внутри остаётся проверенной 1280×720
+    const z = Math.min(1, w / 1280, hgt / 720);
+    const uz = z < 0.999 ? Math.max(0.5, z) : 1;
+    ui.style.zoom = uz < 1 ? String(uz) : '';
+    ui.style.setProperty('--vw', uz < 1 ? `${w / uz / 100}px` : '1vw');
+    ui.style.setProperty('--vh', uz < 1 ? `${hgt / uz / 100}px` : '1vh');
     applyViewOffset();
     particleView.setScale(hgt * renderer.getPixelRatio() * 0.9);
     sky.setPixelRatio(renderer.getPixelRatio());
