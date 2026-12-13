@@ -160,9 +160,10 @@ export function createMenus(root, actions) {
     <div class="eyebrow">Настройки</div><h2>Станция</h2>
     <div class="set-row"><span>Звук</span><button class="chip mute-btn" data-m="mute"></button></div>
     <div class="set-row"><span>Графика</span><div class="seg q-seg">${[['auto', 'Авто'], ['0', 'Низкая'], ['1', 'Средняя'], ['2', 'Высокая']].map(([v, n]) => `<button data-m="quality" data-q="${v}">${n}</button>`).join('')}</div></div>
+    <div class="set-row"><span>Интерфейс</span><div class="seg z-seg">${[100, 125, 150].map((v) => `<button data-m="uiScale" data-z="${v}">${v}%</button>`).join('')}</div></div>
     <div class="set-row"><span>Миссии</span><button class="chip" data-m="unlockAll">Открыть все</button></div>
     <div class="set-row"><span>Прогресс</span><button class="chip danger" data-m="reset">Сбросить звёзды</button></div>
-    <p class="set-note">Счётчик кадров — клавиша <kbd>\`</kbd> (Ё). Крупнее для проектора — <kbd>Ctrl</kbd> <kbd>+</kbd>.</p>
+    <p class="set-note">Для проектора — «Интерфейс 150%»: надписи крупнее, раскладка та же (на экране 1920×1080 — во всю ширину). Счётчик кадров — клавиша <kbd>\`</kbd> (Ё).</p>
     <div class="row center"><button class="primary" data-m="closeSettings">Готово <kbd>Esc</kbd></button></div></div></div>`);
 
   const credits = h(`<div class="overlay screen hidden"><div class="panel card wide dossier"><div class="eyebrow">Титры</div><h2>Авторы</h2><dl class="credits"></dl>
@@ -184,6 +185,7 @@ export function createMenus(root, actions) {
     else if (m === 'slNext') stepMap(1);
     else if (m === 'brief') actions.brief(+b.dataset.id);
     else if (m === 'quality') actions.quality(b.dataset.q === 'auto' ? null : +b.dataset.q);
+    else if (m === 'uiScale') actions.uiScale(+b.dataset.z / 100);
     else if (m === 'reset') {
       if (!resetArmed) { resetArmed = true; b.textContent = 'Точно? Нажми ещё раз'; setTimeout(() => { resetArmed = false; b.textContent = 'Сбросить звёзды'; }, 3000); }
       else { resetArmed = false; b.textContent = 'Сброшено'; actions.reset(); }
@@ -274,6 +276,7 @@ export function createMenus(root, actions) {
 
   return {
     setMuteLabels,
+    setUiScale(z) { settings.querySelectorAll('[data-z]').forEach((b) => b.classList.toggle('on', +b.dataset.z === Math.round(z * 100))); },
     setQuality(q) { settings.querySelectorAll('[data-q]').forEach((b) => b.classList.toggle('on', b.dataset.q === (q == null ? 'auto' : String(q)))); },
     showTitle({ next, done, total, stars, maxStars }) {
       const t = done === 0 ? 'Начать миссию' : done >= total ? 'Пройти миссию снова' : 'Продолжить';

@@ -387,7 +387,9 @@ button.chip.danger:hover { border-color: var(--hot); color: #ffd0da; }
 .flip-flash { position: absolute; inset: 0; opacity: 0; }
 .flip-flash.neg { background: radial-gradient(circle at 50% 50%, rgba(255, 61, 99, 0) 30%, rgba(255, 61, 99, 0.35) 100%); }
 .flip-flash.pos { background: radial-gradient(circle at 50% 50%, rgba(60, 224, 255, 0) 30%, rgba(60, 224, 255, 0.3) 100%); }
+.flip-flash.sun { background: radial-gradient(circle at 0% 50%, rgba(255, 179, 92, 0.32), rgba(255, 120, 60, 0.12) 45%, rgba(255, 120, 60, 0) 75%); }
 .flip-flash.go { animation: flipflash 0.9s ease-out; }
+.flip-flash.sun.go { animation-duration: 1.6s; }
 @keyframes flipflash { 0% { opacity: 1; } 100% { opacity: 0; } }
 .fps-box { position: absolute; left: 50%; top: 150px; transform: translateX(-50%); font: 12px/1.4 var(--mono); color: var(--a1); background: rgba(0, 0, 0, 0.6); padding: 3px 10px; white-space: nowrap; z-index: 60; }
 

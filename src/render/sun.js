@@ -68,7 +68,7 @@ export function createSun(radius = 3.5) {
   let flare = 0;
   return {
     group,
-    flare() { flare = 1; },
+    flare(k = 1) { flare = Math.max(flare, k); },
     update(t, dt) {
       uniforms.time.value = t;
       flare = Math.max(0, flare - dt * 0.6);

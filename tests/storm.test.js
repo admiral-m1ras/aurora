@@ -43,3 +43,31 @@ test('шторм: бюджет как у обычного уровня, прог
   assert.equal(STORM_LEVEL.budget.modules, 3);
   assert.equal(STORM_LEVEL.lever, false);
 });
+
+// Баланс (ревью 8): неподвижная раскладка не должна держать шторм так же долго, как перенос щита.
+import { survive, expert, WALL } from '../scripts/storm-calib.mjs';
+
+test('шторм: поток сверху или снизу обходит «стену» у экватора — щит в его секторе его отводит', () => {
+  let n = 7, w = stormWave(n, 1);
+  while (!['north', 'south'].includes(w.sector) || w.sector2) w = stormWave(++n, 1);
+  const wall = frac(w, WALL);
+  const shield = Math.min(...[2, 3, 4, 5].map((axis) => frac(w, [{ slot: SECTOR_SLOT[w.sector], axis, strength: 3 }])));
+  assert.ok(wall > 0.3, `стена у экватора не должна ловить поток ${w.sector}: урон ${wall}`);
+  assert.ok(shield < wall / 3, `щит в секторе ${w.sector} должен помогать: ${shield} против ${wall}`);
+});
+
+test('шторм: неподвижная «стена» из трёх модулей в среднем гибнет к 12-й волне', () => {
+  const r = [1, 2, 3, 4, 5, 6].map((seed) => survive(seed, () => WALL, 22).died);
+  const avg = r.reduce((x, y) => x + y, 0) / r.length;
+  assert.ok(avg <= 12.5, `стена в среднем дожила до ${avg} (${r.join(', ')})`);
+  assert.ok(Math.max(...r) <= 17, `стена дожила до ${Math.max(...r)}`);
+});
+
+test('шторм: перенос щита под угрозу держит 18 волн — гораздо дольше «стены»', () => {
+  for (const seed of [1, 2]) {
+    const wall = survive(seed, () => WALL, 18).died;
+    const active = survive(seed, expert, 18).died;
+    assert.ok(active > 18, `seed ${seed}: активная игра погибла на ${active}`);
+    assert.ok(active >= wall + 3, `seed ${seed}: активная игра ${active}, стена ${wall}`);
+  }
+});
