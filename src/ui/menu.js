@@ -146,7 +146,7 @@ export function createMenus(root, actions) {
     det.innerHTML = `<div class="md-left">${sphere(lv.planet, 'lg')}</div>
       <div class="md-body"><div class="eyebrow">Миссия ${pad(id)} · ${pl.name}</div><h3>${lv.name}</h3>
       <p>${open ? goalLine(lv) : 'Пройди предыдущую миссию, чтобы открыть эту.'}</p>
-      <div class="md-stars">${starRules(lv).map((r, i) => `<span class="${i < n ? 'on' : ''}">★ ${r}</span>`).join('')}</div></div>
+      <div class="md-stars">${starRules(lv).map((r, i) => `<span class="${i < n ? 'on' : ''}">★ ${r}</span>`).join('')}${lv.sandbox ? '' : `<span class="sci ${d.sci?.[id] ? 'on' : ''}">◆ без прогноза — отметка учёного (X)</span>`}</div></div>
       <div class="md-go">${open ? `<button class="primary big magnet" data-m="brief" data-id="${id}">Брифинг <span class="mi-arrow">→</span></button>` : '<span class="lock-note">Закрыто</span>'}</div>`;
   }
 
@@ -173,7 +173,7 @@ export function createMenus(root, actions) {
         const n = data.stars[lv.id] ?? 0, open = data.unlocked(lv.id);
         nodes.appendChild(h(`<button class="node ${open ? '' : 'locked'} ${n ? 'done' : ''}" data-m="node" data-id="${lv.id}" style="left:${pts[i][0]}%;top:${pts[i][1]}%;--d:${i * 50}ms;--s:${NODE_SIZE[lv.planet] ?? 46}px">
           <span class="orb">${sphere(lv.planet)}</span><span class="n-no">${pad(lv.id)}</span><span class="n-name">${lv.name}</span>
-          <span class="n-stars">${[1, 2, 3].map((k) => `<i class="${k <= n ? 'on' : ''}">★</i>`).join('')}</span></button>`));
+          <span class="n-stars">${[1, 2, 3].map((k) => `<i class="${k <= n ? 'on' : ''}">★</i>`).join('')}${data.sci?.[lv.id] ? '<i class="on sci">◆</i>' : ''}</span></button>`));
       });
       const done = data.list.filter((l) => data.stars[l.id]).length;
       map.querySelector('.map-prog').innerHTML = `<b>${done}</b> / ${data.list.length} пройдено`;
@@ -189,7 +189,7 @@ export function createMenus(root, actions) {
       brief.querySelector('.b-title').textContent = lv.name;
       brief.querySelector('.b-story').textContent = b?.story ?? lv.text;
       brief.querySelector('.b-goal').textContent = goalLine(lv) + `. Модулей до ${lv.budget.modules}, бюджет силы ${lv.budget.strength}.`;
-      brief.querySelector('.b-stars').innerHTML = starRules(lv).map((r) => `<li>★ ${r}</li>`).join('');
+      brief.querySelector('.b-stars').innerHTML = starRules(lv).map((r) => `<li>★ ${r}</li>`).join('') + '<li class="sci">◆ без прогноза — отметка учёного (X)</li>';
       const nw = brief.querySelector('.b-new');
       nw.classList.toggle('hidden', !b?.fresh);
       if (b?.fresh) {

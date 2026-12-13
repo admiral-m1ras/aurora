@@ -4,11 +4,11 @@ import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import './ui/style.css';
 import { LEVELS, LEVEL_BY_ID, SANDBOX } from './game/levels.js';
 import { PLANETS } from './game/planets.js';
-import { WaveRun, evaluate, PHYS_DT, FIELD_UNITS, emptyScore, selectorValues, partValues } from './game/wave.js';
+import { WaveRun, evaluate, PHYS_DT, FIELD_UNITS, OVAL_LAT, emptyScore, selectorValues, partValues, levelColliders } from './game/wave.js';
 import { LevelState, loadProgress, saveProgress, keyOf } from './game/state.js';
 import { SLOT_BY_ID, modulesFromLayout } from './game/slots.js';
 import { measure } from './game/lab.js';
-import { buildField } from './physics/fields.js';
+import { buildField, magLatitude } from './physics/fields.js';
 import { ParticleSim, SPECIES } from './physics/sim.js';
 import { createPlanet } from './render/planet.js';
 import { createSun } from './render/sun.js';
@@ -97,6 +97,7 @@ function boot() {
   let level = null, st = null, planetDef = null, planet = null, aurora = null;
   let wave = null, field = null, phase = 'edit';
   let showPredict = false, slow = false, showLines = false, sign = 1;
+  let peeked = false; // на этой миссии уже видели прогноз траекторий
   let hoverSlot = null, hoverModule = null, previewKey = '';
   let acc = 0, simSteps = 0, auroraLit = false;
   let labUid = 0, labIdx = -1;
@@ -143,7 +144,7 @@ function boot() {
     closeSettings: () => goBack(),
     quality: (q) => { quality.setForced(q); progress.quality = q; saveProgress(progress); menus.setQuality(q); },
     unlockAll: () => { progress.unlockAll = true; saveProgress(progress); hud.toast('Все миссии открыты'); },
-    reset: () => { progress.stars = {}; progress.unlockAll = false; progress.seen = {}; saveProgress(progress); },
+    reset: () => { progress.stars = {}; progress.sci = {}; progress.unlockAll = false; progress.seen = {}; saveProgress(progress); },
     mute: () => toggleMute(),
     credits: () => { returnTo = backFn(); menus.showCredits(); },
     closeCredits: () => goBack(),
@@ -170,6 +171,7 @@ function boot() {
 
   // --- уровни
   function loadLevel(lv) {
+    peeked = false;
     level = lv;
     st = new LevelState(lv);
     const def = PLANETS[lv.planet];
@@ -198,6 +200,7 @@ function boot() {
   }
 
   function startLevel(lv, { brief = true } = {}) {
+    toggleClean(false);
     mode = 'play';
     applyViewOffset();
     controls.autoRotate = false;
@@ -275,7 +278,7 @@ function boot() {
 
   function openLevels() {
     coach.stop();
-    menus.showMap({ list: LEVELS, stars: progress.stars, unlocked, focus: mode === 'play' && !level.sandbox ? level.id : nextOpenLevel().id });
+    menus.showMap({ list: LEVELS, stars: progress.stars, sci: progress.sci ?? {}, unlocked, focus: mode === 'play' && !level.sandbox ? level.id : nextOpenLevel().id });
   }
   function openPause() { if (mode === 'play') menus.showPause(level); }
   function openDossier() { returnTo = backFn(); menus.showDossier(planetDef.key); }
@@ -299,7 +302,7 @@ function boot() {
   }
 
   function restart() {
-    stopFollow(false);
+    stopFollow(true);
     audio.mood('calm');
     if (mode === 'play') controls.autoRotate = false;
     phase = 'edit';
@@ -361,6 +364,7 @@ function boot() {
 
   function finishWave() {
     phase = 'done';
+    const wasFollowing = !!follow;
     stopFollow(false);
     audio.mood('calm');
     const flips = wave.flipCount;
@@ -374,6 +378,7 @@ function boot() {
     if (level.goal.type === 'selector') res.bad = selectorValues(level, wave.score).bad;
     if (level.goal.parts) res.storm = partValues(level, wave.score)[level.goal.parts.findIndex((p) => p.avoid)];
     if (level.sandbox) {
+      if (wasFollowing) flyTo('side', 1.4, 0.6);
       const T = wave.score.totalEnergy || 1;
       hud.toast(`Волна прошла: север ${Math.round((wave.score.north / T) * 100)}%, юг ${Math.round((wave.score.south / T) * 100)}%. R — ещё раз`, 3500);
       syncToggles();
@@ -386,7 +391,11 @@ function boot() {
       const prev = progress.stars[level.id] ?? 0;
       // в режиме показа раскладки готовые: звёзды и обучение в обычный прогресс не пишем
       if (!demo && res.stars > prev) { progress.stars[level.id] = res.stars; saveProgress(progress); }
-    } else audio.lose();
+      const sci = progress.sci ?? (progress.sci = {});
+      if (sci[level.id]) res.sci = 'earned';
+      else if (progress.blind && !peeked) { res.sci = 'new'; if (!demo) { sci[level.id] = true; saveProgress(progress); } }
+      else res.sci = progress.blind ? 'peeked' : 'hint';
+    } else { audio.lose(); if (wasFollowing) flyTo('side', 1.4, 0.6); }
     const idx = LEVELS.indexOf(level);
     hud.showResult(res, idx >= 0 && idx < LEVELS.length - 1, BRIEFINGS[level.id]?.debrief);
     if (!demo && res.win && level.id === 1) { progress.seen = { ...(progress.seen ?? {}), tutorial: true }; saveProgress(progress); }
@@ -468,6 +477,7 @@ function boot() {
     hud.setBudget(st, sign);
   }
   function togglePredict() {
+    if (progress.blind) { hud.toast('Режим учёного: прогноз выключен. X — включить'); return; }
     showPredict = !showPredict;
     previewKey = '';
     updateGhost();
@@ -481,7 +491,7 @@ function boot() {
     syncToggles();
   }
   function toggleMute() { menus.setMuteLabels(audio.toggleMute()); }
-  function syncToggles() { hud.setToggles({ predict: showPredict, slow, lines: showLines, running: phase === 'running' }); }
+  function syncToggles() { hud.setToggles({ predict: showPredict, slow, lines: showLines, running: phase === 'running', blind: !!progress.blind }); }
 
   /** Призрак модуля под курсором и живой прогноз траекторий для него. */
   function updateGhost() {
@@ -493,7 +503,7 @@ function boot() {
       moduleView.setGhost(ghost, SLOT_BY_ID[hoverSlot].pos);
     } else moduleView.setGhost(null);
     // прогноз: при наведении на слот или модуль, либо если включён F
-    const wantPreview = phase !== 'running' && (ghost || hoverModule || showPredict);
+    const wantPreview = !progress.blind && phase !== 'running' && (ghost || hoverModule || showPredict);
     const layout = ghost ? [...st.layout, ghost] : st.layout;
     const key = wantPreview ? JSON.stringify(layout) + sign : 'none';
     if (key === previewKey) return;
@@ -501,6 +511,16 @@ function boot() {
     if (!wantPreview) { predictView.show(null); return; }
     const f = ghost ? buildField(planetDef, modulesFromLayout(layout), FIELD_UNITS) : field;
     predictView.show(computePrediction(level, f, sign, planetDef));
+    peeked = true;
+  }
+  /** Режим учёного: прогноз траекторий выключен, победа даёт отметку ◆. */
+  function toggleBlind() {
+    progress.blind = !progress.blind;
+    if (!demo) saveProgress(progress);
+    previewKey = '';
+    updateGhost();
+    syncToggles();
+    hud.toast(progress.blind ? 'Режим учёного: прогноза нет. Рассуждай по правилу F = q·v×B. X — вернуть прогноз' : 'Прогноз снова включён', 3200);
   }
 
   // --- лаборатория
@@ -581,16 +601,28 @@ function boot() {
   // --- полёт с частицей: камера идёт следом, чуть сзади и сверху
   let follow = null;
   const fP = new THREE.Vector3(), fV = new THREE.Vector3(), fUp = new THREE.Vector3(), fCam = new THREE.Vector3(), fTgt = new THREE.Vector3();
-  /** Частица для полёта: открытая в лаборатории, иначе самый молодой протон (у него весь путь впереди). */
+  /** Частица для полёта: открытая в лаборатории, иначе молодой протон, который долетит до полярного овала
+   *  (проверяем пробным расчётом той же физикой), чтобы полёт закончился сиянием, а не уходом в космос. */
+  const probe = new ParticleSim(1);
+  function reachesOval(i) {
+    const o = i * 3;
+    probe.reset();
+    const j = probe.spawn(sim.species[i], sim.pos[o], sim.pos[o + 1], sim.pos[o + 2], sim.vel[o], sim.vel[o + 1], sim.vel[o + 2]);
+    const cols = levelColliders(level, planetDef);
+    let end = null;
+    for (let k = 0; k < 120 * 8 && probe.alive[j]; k++) probe.step(PHYS_DT, wave.field, wave.sign, cols, (tag) => { end = tag; });
+    if (end !== 'planet') return false;
+    return Math.abs(magLatitude(wave.field, probe.pos[0], probe.pos[1], probe.pos[2])) >= OVAL_LAT;
+  }
   function followCandidate() {
     if (labIdx >= 0 && sim.alive[labIdx] && sim.uid[labIdx] === labUid) return labIdx;
-    let best = -1, ba = Infinity, bestAny = -1, baa = Infinity;
-    for (let i = 0; i < sim.capacity; i++) {
-      if (!sim.alive[i]) continue;
-      if (sim.age[i] < baa) { baa = sim.age[i]; bestAny = i; }
-      if (sim.species[i] === 0 && sim.age[i] < ba) { ba = sim.age[i]; best = i; }
-    }
-    return best >= 0 ? best : bestAny;
+    const alive = [];
+    for (let i = 0; i < sim.capacity; i++) if (sim.alive[i]) alive.push(i);
+    if (!alive.length) return -1;
+    // протоны вперёд, внутри — от молодых к старым; первые 14 проверяем пробным расчётом
+    alive.sort((a, b) => (sim.species[a] !== 0) - (sim.species[b] !== 0) || sim.age[a] - sim.age[b]);
+    for (const i of alive.slice(0, 14)) if (reachesOval(i)) return i;
+    return alive[0];
   }
   function startFollow() {
     if (mode !== 'play' || phase !== 'running' || !wave) { hud.toast('Полёт с частицей — во время волны: Пробел, затем V'); return; }
@@ -775,6 +807,7 @@ function boot() {
     else if (k === 'Digit1' || k === 'Digit2' || k === 'Digit3') { setStrength(+k.slice(-1)); coach.event('aim'); }
     else if (k === 'KeyV') startFollow();
     else if (k === 'KeyU') toggleClean();
+    else if (k === 'KeyX') toggleBlind();
     else if (k === 'KeyC') flyTo(presetOrder[(presetIdx + 1) % presetOrder.length]);
     else if ((k === 'Delete' || k === 'Backspace') && st.selected) { if (editable()) { st.remove(st.selected); audio.remove(); layoutChanged(); } }
   });
@@ -782,6 +815,7 @@ function boot() {
   /** На заставке сцена сдвинута вправо, слева — меню. */
   function applyViewOffset() {
     const w = window.innerWidth, hgt = window.innerHeight;
+    ui.classList.toggle('on-title', mode === 'title');
     if (mode === 'title' && w > 900) camera.setViewOffset(w, hgt, -w * 0.22, 0, w, hgt); else camera.clearViewOffset();
     camera.updateProjectionMatrix();
   }
@@ -790,6 +824,13 @@ function boot() {
     renderer.setSize(w, hgt);
     post.setSize(w, hgt);
     camera.aspect = w / hgt;
+    // окно меньше 1280×720 (встраивание на страницу, маленький ноутбук): интерфейс уменьшается целиком,
+    // раскладка внутри остаётся проверенной 1280×720
+    const z = Math.min(1, w / 1280, hgt / 720);
+    const uz = z < 0.999 ? Math.max(0.5, z) : 1;
+    ui.style.zoom = uz < 1 ? String(uz) : '';
+    ui.style.setProperty('--vw', uz < 1 ? `${w / uz / 100}px` : '1vw');
+    ui.style.setProperty('--vh', uz < 1 ? `${hgt / uz / 100}px` : '1vh');
     applyViewOffset();
     particleView.setScale(hgt * renderer.getPixelRatio() * 0.9);
     sky.setPixelRatio(renderer.getPixelRatio());

@@ -35,8 +35,10 @@ export function createCoach(root, { onSkip } = {}) {
   function place() {
     if (k < 0) return;
     const s = steps[k];
-    const a = s.anchor?.();
-    const W = innerWidth, H = innerHeight;
+    const z = parseFloat(root.style.zoom) || 1; // интерфейс уменьшен: координаты экрана → координаты внутри него
+    const a0 = s.anchor?.();
+    const a = a0 && [a0[0] / z, a0[1] / z, (a0[2] ?? 26 * z) / z];
+    const W = innerWidth / z, H = innerHeight / z;
     const cw = card.offsetWidth || 340, ch = card.offsetHeight || 140;
     if (!a) {
       ring.classList.add('hidden');

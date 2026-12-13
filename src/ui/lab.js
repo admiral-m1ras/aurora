@@ -21,7 +21,7 @@ export function createLabPanel(root, onClose, onFollow) {
     <p class="lab-hint">Время замедлено. Пунктирная окружность — окружность кривизны в этой точке.</p>`;
   root.appendChild(el);
   el.querySelector('.lab-close').addEventListener('click', () => onClose());
-  el.querySelector('.lab-follow').addEventListener('click', () => onFollow && onFollow());
+  el.querySelector('.lab-follow').addEventListener('click', (e) => { e.currentTarget.blur(); if (onFollow) onFollow(); });
   return {
     get open() { return !el.classList.contains('hidden'); },
     show() { el.classList.remove('hidden'); },

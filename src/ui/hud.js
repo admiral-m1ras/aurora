@@ -138,6 +138,7 @@ export function createHud(root, actions) {
   const flash = h(`<div class="flip-flash"></div>`);
   const result = h(`<div class="overlay result hidden"><div class="panel card debrief">
     <div class="eyebrow r-eyebrow"></div><h2></h2><div class="stars"></div>
+    <div class="r-sci hidden"></div>
     <div class="r-stats"></div><p class="r-text"></p>
     <div class="r-debrief hidden"><div class="eyebrow">Разбор</div><p></p></div>
     <div class="row r-buttons"><button data-a="restart">Ещё раз <kbd>R</kbd></button><button data-a="levels">Карта миссий</button><button class="primary magnet" data-a="next">Следующая миссия <kbd>Enter</kbd></button></div></div></div>`);
@@ -252,8 +253,11 @@ export function createHud(root, actions) {
       });
       meter.querySelector('.s-alive').textContent = alive;
     },
-    setToggles({ predict, slow, lines, running }) {
-      dock.querySelector('[data-a=predict]').classList.toggle('on', predict);
+    setToggles({ predict, slow, lines, running, blind }) {
+      const pb = dock.querySelector('[data-a=predict]');
+      pb.classList.toggle('on', predict && !blind);
+      pb.classList.toggle('blind', !!blind);
+      pb.querySelector('span').textContent = blind ? 'Без прогноза' : 'Прогноз';
       dock.querySelector('[data-a=slow]').classList.toggle('on', slow);
       dock.querySelector('[data-a=lines]').classList.toggle('on', lines);
       dock.querySelector('[data-a=wave]').disabled = running;
@@ -289,6 +293,11 @@ export function createHud(root, actions) {
         stats = [['результат', v], ['цель', t], ['модулей', st(res)]];
         text = res.win ? '' : `Нужно ${t}. Наведи мышь на слоты: пунктир покажет, куда пойдут частицы с новым модулем.`;
       }
+      // режим учёного: отметка за победу без прогноза
+      const sci = card.querySelector('.r-sci');
+      const sciText = { new: '◆ Отметка учёного — пройдено без прогноза', earned: '◆ Отметка учёного уже есть', peeked: '◆ Без прогноза не считается: прогноз уже видели на этой миссии. Перезапусти её с режимом учёного (X)', hint: '◆ Ещё одна цель: пройди без прогноза — клавиша X, «режим учёного»' }[res.sci] ?? '';
+      sci.textContent = sciText;
+      sci.className = `r-sci ${res.sci ?? ''} ${sciText && res.win ? '' : 'hidden'}`;
       card.querySelector('.r-stats').innerHTML = stats.map(([k, x]) => `<div><b>${x}</b><span>${k}</span></div>`).join('');
       countUp(card.querySelectorAll('.r-stats b'));
       card.querySelector('.r-text').textContent = text;
