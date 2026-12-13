@@ -135,7 +135,19 @@ export function createHud(root, actions) {
     <div class="t-pos hidden"></div>
     <div class="t-row"><span class="t-lab">Поле</span><button class="sq" data-a="rotL" title="Повернуть (Q)">⟲</button><button class="sq" data-a="rotR" title="Повернуть (E)">⟳</button><span class="t-note">Q / E · колесо</span></div>
     <div class="t-row"><span class="t-lab">Сила</span><button class="sq" data-s="1">1</button><button class="sq" data-s="2">2</button><button class="sq" data-s="3">3</button></div>
-    <div class="t-note">ЛКМ по слоту — поставить · тяни модуль — двигать (Shift — точно) · стрелки — по 1° · Z — отмена · ПКМ — убрать</div></div>`);
+    <div class="t-note t-hint"></div></div>`);
+  // строка подсказок меняется по ситуации: что можно нажать именно сейчас
+  const hintCtx = { sel: false, running: false, storm: false };
+  function renderHint() {
+    const { sel, running, storm } = hintCtx;
+    let t;
+    if (running && !storm) t = 'V — полёт с частицей · P — замедление · клик по частице — лаборатория · R — заново';
+    else if (sel) t = 'Q/E — направление · 1–3 — сила · тяни или ↑↓←→ — место (Shift — точно) · ПКМ — убрать' + (storm ? ' · правка стоит энергии' : ' · Z — отмена');
+    else if (storm) t = 'ЛКМ по слоту — поставить · клик по модулю — выбрать · в шторме отмены нет';
+    else t = 'ЛКМ по слоту — поставить · тяни из ячейки — куда угодно · клик по модулю — выбрать · Z — отмена';
+    const el = tool.querySelector('.t-hint');
+    if (el.textContent !== t) el.textContent = t;
+  }
   const dock = h(`<div class="dock">
     <button class="launch" data-a="wave">${ICONS.play}<span>Пуск волны</span><kbd>Пробел</kbd></button>
     <div class="dock-sep"></div>
@@ -285,6 +297,7 @@ export function createHud(root, actions) {
       if (sl) pos.innerHTML = `<span>Место</span> шир. <b>${sl.lat > 0 ? '+' : ''}${sl.lat}°</b> · долг. <b>${sl.lon}°</b> · ${sl.shell ? 'дальняя' : 'ближняя'} орбита${sl.free ? '' : ' · узел'}`;
       tool.querySelectorAll('[data-k]').forEach((x) => x.classList.toggle('on', x.dataset.k === kind));
       tool.querySelectorAll('[data-s]').forEach((x) => x.classList.toggle('on', +x.dataset.s === cur.strength));
+      hintCtx.sel = !!sel; renderHint();
     },
     setProgress(score, alive) {
       if (!level) return;
@@ -299,7 +312,8 @@ export function createHud(root, actions) {
       });
       meter.querySelector('.s-alive').textContent = alive;
     },
-    setToggles({ predict, slow, lines, running, blind, compare, canCompare }) {
+    setToggles({ predict, slow, lines, running, blind, compare, canCompare, storm }) {
+      hintCtx.running = !!running; hintCtx.storm = !!storm; renderHint();
       const cb = dock.querySelector('[data-a=compare]');
       cb.classList.toggle('on', !!compare);
       cb.classList.toggle('off', !canCompare);
