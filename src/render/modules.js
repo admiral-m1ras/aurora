@@ -47,6 +47,10 @@ export function createModuleView() {
   const group = new THREE.Group();
   // --- слоты
   const slotMeshes = [];
+  let slotsDim = false, slotFocus = null;
+  function applyOpacity() {
+    for (const s of slotMeshes) s.material.opacity = s.userData.baseOpacity * (slotsDim ? 0.15 : 1) * (slotFocus && s.userData.slot !== slotFocus ? 0.18 : 1);
+  }
   const slotGeo = new THREE.OctahedronGeometry(0.06);
   const pickGeo = new THREE.SphereGeometry(0.3, 8, 6);
   const pickMat = new THREE.MeshBasicMaterial({ visible: false });
@@ -164,7 +168,9 @@ export function createModuleView() {
       }
     },
     /** Во время волны слоты почти прозрачные, чтобы не спорить с частицами. */
-    setSlotsDim(dim) { for (const s of slotMeshes) s.material.opacity = s.userData.baseOpacity * (dim ? 0.15 : 1); },
+    setSlotsDim(dim) { slotsDim = dim; applyOpacity(); },
+    /** Обучение: выделить один слот, остальные приглушить (null — снять). */
+    setSlotsFocus(id) { slotFocus = id; applyOpacity(); },
     /** Сетка оболочки shell (null — спрятать все). */
     showGuide(shell) { guides.forEach((g, k) => { g.visible = k === shell; }); },
     setSlotsVisible(v) { slotsOn = v; for (const s of slotMeshes) s.visible = v && !usedSlots.has(s.userData.slot); },

@@ -376,6 +376,8 @@ button.chip.danger:hover { border-color: var(--hot); color: #ffd0da; }
 .coach .c-skip { background: none; border-color: transparent; color: var(--mute); }
 .coach .c-tip { margin: 0 0 8px; padding: 7px 9px; font-size: 13px; line-height: 1.45; color: var(--ink); background: rgba(125, 255, 176, 0.08); border-left: 2px solid var(--a1); }
 .coach .c-tip.flash { animation: rise 0.35s var(--ease) both; }
+.coach .c-key { display: block; margin-top: 6px; padding-top: 6px; border-top: 1px dashed rgba(125, 255, 176, 0.25); color: var(--gold); }
+.coach .c-key.later { color: var(--mute); font-size: 12px; }
 .coach.muted, .coach-ring.muted { display: none; }
 
 /* рычаг, вспышка, показ, кадры */
@@ -762,3 +764,6 @@ button.primary:not(.mi):hover::after, .launch:hover::after { transform: translat
 .t-pos { margin: 4px 0 2px; font: 11.5px/1.4 var(--mono); color: var(--ink2); }
 .t-pos span { font-size: 9.5px; letter-spacing: 0.18em; text-transform: uppercase; color: var(--mute); margin-right: 6px; }
 .t-pos b { color: #fff; font-weight: 500; font-variant-numeric: tabular-nums; }
+
+/* обучение миссии 1: только нужное — без второстепенных кнопок, камер и шкалы времени */
+#ui.lite .dock [data-a=slow], #ui.lite .dock [data-a=lines], #ui.lite .dock [data-a=compare], #ui.lite .cam-group, #ui.lite .timeline { display: none; }
