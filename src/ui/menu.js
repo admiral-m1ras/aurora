@@ -93,7 +93,7 @@ export function createMenus(root, actions) {
     <div class="set-row"><span>Графика</span><div class="seg q-seg">${[['auto', 'Авто'], ['0', 'Низкая'], ['1', 'Средняя'], ['2', 'Высокая']].map(([v, n]) => `<button data-m="quality" data-q="${v}">${n}</button>`).join('')}</div></div>
     <div class="set-row"><span>Миссии</span><button class="chip" data-m="unlockAll">Открыть все</button></div>
     <div class="set-row"><span>Прогресс</span><button class="chip danger" data-m="reset">Сбросить звёзды</button></div>
-    <p class="set-note">Счётчик кадров — клавиша <kbd>\`</kbd> (Ё).</p>
+    <p class="set-note">Счётчик кадров — клавиша <kbd>\`</kbd> (Ё). Крупнее для проектора — <kbd>Ctrl</kbd> <kbd>+</kbd>.</p>
     <div class="row center"><button class="primary" data-m="closeSettings">Готово <kbd>Esc</kbd></button></div></div></div>`);
 
   const credits = h(`<div class="overlay screen hidden"><div class="panel card wide dossier"><div class="eyebrow">Титры</div><h2>Авторы</h2><dl class="credits"></dl>

@@ -382,6 +382,11 @@ button.chip.danger:hover { border-color: var(--hot); color: #ffd0da; }
 .lab-grid { display: grid; grid-template-columns: 18px 1fr; gap: 3px 8px; font: 12px var(--mono); }
 .c-v { color: #7dffb0; font-weight: 700; } .c-b { color: #6fb8ff; font-weight: 700; } .c-f { color: #ffb36b; font-weight: 700; }
 .lab-formula { margin: 10px 0 6px; font: 16px var(--math); }
+.lab-follow { width: 100%; margin: 4px 0 2px; }
+/* полёт с частицей: остаются цель, время и лаборатория; чистый вид (U): только сцена */
+.hud-el { transition: opacity .4s ease; }
+body.following .hud-mission, body.following .hud-tool, body.following .hud-side, body.following .dock { opacity: 0; pointer-events: none; }
+#ui.clean .hud-el, #ui.clean .lab, #ui.clean .coach { opacity: 0; pointer-events: none; }
 .lab-note, .lab-hint { color: var(--mute); margin: 6px 0; line-height: 1.45; }
 .lab details { margin: 6px 0; } .lab summary { cursor: pointer; color: var(--a2); }
 

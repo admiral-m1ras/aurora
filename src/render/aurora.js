@@ -129,7 +129,8 @@ export function createAurora(planet, field) {
     group.add(line);
   }
 
-  let total = 0;
+  let total = 0, boost = 0;
+  const baseGain = meshes[0].material.uniforms.gain.value;
   return {
     group,
     /** Попадание частицы в овал: полюс, магнитная долгота, энергия. */
@@ -147,11 +148,15 @@ export function createAurora(planet, field) {
       rings[0].material.opacity = north ? 0.55 : 0;
       rings[1].material.opacity = south ? 0.55 : 0;
     },
-    reset() { acc[0].fill(0); acc[1].fill(0); total = 0; },
+    reset() { acc[0].fill(0); acc[1].fill(0); total = 0; boost = 0; },
+    /** Победа: сияние вспыхивает и гаснет медленнее обычного. */
+    flare() { boost = 1.6; },
     /** scale — энергия, при которой ячейка светит на полную. */
     update(t, dt, scale) {
       time.value = t;
-      const decay = Math.exp(-dt / 6);
+      boost = Math.max(0, boost - dt * 0.3);
+      for (const m of meshes) m.material.uniforms.gain.value = baseGain * (1 + boost);
+      const decay = Math.exp(-dt / (6 * (1 + boost * 3)));
       for (let pole = 0; pole < 2; pole++) {
         const arr = acc[pole];
         for (let i = 0; i < BINS; i++) {
