@@ -115,9 +115,10 @@ button.chip.danger:hover { border-color: var(--hot); color: #ffd0da; }
 .law-note { font: 11px var(--mono); letter-spacing: 0.18em; text-transform: uppercase; color: var(--mute); }
 .menu-list { display: flex; flex-direction: column; border-top: 1px solid var(--faint); max-width: 520px; }
 .mi { background: none; border: 0; border-bottom: 1px solid var(--faint); border-radius: 0; padding: clamp(7px, 1.3vh, 13px) 4px; min-height: 0; justify-content: flex-start; gap: 18px; text-align: left; overflow: hidden; }
-.mi::before { content: ''; position: absolute; inset: 0; background: linear-gradient(90deg, rgba(60, 224, 255, 0.12), transparent 70%); transform: translateX(-101%); transition: transform 0.45s var(--ease); }
-.mi:hover, .mi:focus-visible { background: none; outline: none; }
-.mi:hover::before, .mi:focus-visible::before { transform: none; }
+/* наведение: линия снизу прорастает слева; без плашки и свечения — они читались как квадрат */
+.mi::before { content: ''; position: absolute; left: 0; right: 0; bottom: 0; height: 1px; background: linear-gradient(90deg, var(--a2), rgba(60, 224, 255, 0.25) 60%, transparent); transform: scaleX(0); transform-origin: left; transition: transform 0.55s var(--ease); pointer-events: none; }
+.mi:hover, .mi:focus-visible, .mi.primary:hover { background: none; outline: none; box-shadow: none; filter: none; border-color: var(--faint); }
+.mi:hover::before, .mi:focus-visible::before { transform: scaleX(1); }
 .mi-no { font: 500 11px var(--mono); color: var(--mute); width: 22px; transition: color 0.3s; }
 .mi:hover .mi-no, .mi:focus-visible .mi-no { color: var(--a2); }
 .mi-body { display: flex; flex-direction: column; gap: 4px; flex: 1; position: relative; }
