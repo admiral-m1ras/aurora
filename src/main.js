@@ -114,6 +114,7 @@ function boot() {
   let hoverSlot = null, hoverModule = null, previewKey = '';
   let acc = 0, simSteps = 0, auroraLit = false;
   let labUid = 0, labIdx = -1;
+  const UNDO_MAX = 40;
   let undoStack = []; // снимки раскладки для отмены (Z)
   let leverCd = 0, announced = new Set(), flipTimes = [], commsIdx = 0, waveNotes = new Set();
   let returnTo = null; // куда вернуться из помощи, досье, настроек
@@ -708,12 +709,22 @@ function boot() {
   /** Для действий, которые не могут сорваться (поворот, удаление): проверка и списание сразу. */
   function editable(action = 'turn') { if (!canEdit(action)) return false; charge(action); return true; }
   // отмена (Z): снимки раскладки до каждой правки
-  function remember() { undoStack.push(JSON.stringify(st.layout)); if (undoStack.length > 40) undoStack.shift(); }
+  // Снимок хранит и раскладку, и её происхождение: иначе Z после Shift+R вернул бы
+  // демо-решение со снятым флагом demoLayout, и звёзды засчитались бы.
+  const snap = () => JSON.stringify({ layout: st.layout, demoLayout });
+  /** Единственная точка записи истории: предел UNDO_MAX шагов; в идущем шторме истории нет. */
+  function pushUndo(s = snap()) {
+    if (storm && storm.started) return;
+    undoStack.push(s);
+    if (undoStack.length > UNDO_MAX) undoStack.shift();
+  }
   function undo() {
-    if (!undoStack.length) { hud.toast('Отменять нечего'); return; }
     if (storm && storm.started) { hud.toast('В шторме отмены нет — действуй'); return; }
+    if (!undoStack.length) { hud.toast('Отменять нечего'); return; }
     if (!canEdit()) return;
-    st.layout = JSON.parse(undoStack.pop());
+    const shot = JSON.parse(undoStack.pop());
+    st.layout = shot.layout;
+    demoLayout = !!shot.demoLayout;
     st.selected = null;
     audio.remove();
     hud.toast('Отменено · Z — ещё шаг назад', 1400);
@@ -725,9 +736,9 @@ function boot() {
     if (!m) { hud.toast('Выбери модуль кликом, потом двигай стрелками'); return; }
     if (!canEdit('nudge')) return;
     const id = slotShift(m.slot, dLat, dLon);
-    const before = JSON.stringify(st.layout);
+    const before = snap();
     if (!st.move(st.selected, id)) { hud.toast('Здесь уже стоит такой модуль'); return; }
-    undoStack.push(before);
+    pushUndo(before);
     charge('nudge');
     audio.tick();
     coach.event('aim');
@@ -735,7 +746,7 @@ function boot() {
   }
   function rotate(step) {
     if (st.selected && !editable()) return;
-    if (st.selected) remember();
+    if (st.selected) pushUndo();
     st.rotate(step);
     audio.tick();
     coach.event('aim');
@@ -743,13 +754,13 @@ function boot() {
   }
   function setStrength(n) {
     const sel = st.selected ? st.find(st.selected) : null;
-    const change = sel && sel.strength !== n;
-    if (change && !canEdit('strength')) return;
-    const before = JSON.stringify(st.layout);
+    if (sel && sel.strength === n) return; // та же сила — ничего не меняется, без ложного «не хватает бюджета»
+    if (sel && !canEdit('strength')) return;
+    const before = snap();
     const was = sel?.strength;
     if (sel && (!st.setStrength(n) || sel.strength === was)) { hud.toast(`Не хватает бюджета силы: свободно ${st.level.budget.strength - st.strengthUsed}`); return; } // энергию за неудачу не берём
-    if (change) { undoStack.push(before); charge('strength'); }
-    if (!sel) st.setStrength(n);
+    if (sel) { pushUndo(before); charge('strength'); }
+    else st.setStrength(n);
     audio.tick();
     layoutChanged();
   }
@@ -817,7 +828,7 @@ function boot() {
     syncToggles();
   }
   function toggleMute() { menus.setMuteLabels(audio.toggleMute()); }
-  function syncToggles() { hud.setToggles({ predict: showPredict, slow, lines: showLines, running: phase === 'running', blind: !!progress.blind, compare: showCompare && !!lastTraces, canCompare: !!lastTraces }); }
+  function syncToggles() { hud.setToggles({ predict: showPredict, slow, lines: showLines, running: phase === 'running', blind: !!progress.blind, compare: showCompare && !!lastTraces, canCompare: !!lastTraces, storm: !!storm }); }
 
   /** Призрак модуля под курсором и живой прогноз траекторий для него. */
   function updateGhost() {
@@ -1080,9 +1091,9 @@ function boot() {
       } else if (hoverSlot) {
         if (!st.canPlace(1)) { hud.toast(`Бюджет: не больше ${level.budget.modules} мод. и силы ${level.budget.strength}`); return; }
         if (!canEdit('place')) return;
-        const before = JSON.stringify(st.layout);
+        const before = snap();
         if (!st.place(hoverSlot)) return;
-        undoStack.push(before);
+        pushUndo(before);
         charge('place');
         audio.place();
         coach.event('place');
@@ -1092,7 +1103,7 @@ function boot() {
       } else if (st.selected) { st.selected = null; layoutChanged(); }
     } else if (button === 2 && (hoverModule || (hoverSlot && st.occupied(hoverSlot)))) {
       if (!editable('remove')) return;
-      remember();
+      pushUndo();
       let key = hoverModule;
       if (!key) { const m = st.layout.find((x) => x.slot === hoverSlot); key = keyOf(m.slot, m.kind ?? 'B'); }
       st.remove(key);
@@ -1122,9 +1133,9 @@ function boot() {
       if (drag.blocked) { if (!waveNotes.has('drag')) { waveNotes.add('drag'); hud.toast('Во время волны модули не трогаем. R — заново, потом двигай.', 2200); } endDrag(); return; }
       if (drag.fromSlot) {
         if (!canEdit('place')) { endDrag(); return; }
-        const before = JSON.stringify(st.layout);
+        const before = snap();
         if (!st.place(drag.fromSlot)) { endDrag(); return; }
-        undoStack.push(before);
+        pushUndo(before);
         charge('place');
         drag.charged = true; // перенос сразу после постановки — бесплатно
         drag.key = st.selected;
@@ -1133,7 +1144,7 @@ function boot() {
         layoutChanged();
       } else if (!canEdit('move')) { endDrag(); return; }
       if (!st.find(drag.key)) { endDrag(); return; }
-      drag.before = JSON.stringify(st.layout);
+      drag.before = snap();
       drag.started = true;
       drag.shell = SLOT_BY_ID[st.find(drag.key).slot].shell;
       st.selected = drag.key;
@@ -1152,7 +1163,7 @@ function boot() {
     // Shift — точно, без привязки к узлам и соседям
     const id = slotNear(drag.shell, p.toArray(), st.layout.filter((x) => x !== m).map((x) => x.slot), e.shiftKey ? 0 : 2, e.shiftKey ? 0 : 5);
     if (id !== m.slot && st.move(drag.key, id)) {
-      if (!drag.charged) { drag.charged = true; charge('move'); undoStack.push(drag.before); } // энергия — только если модуль сдвинулся
+      if (!drag.charged) { drag.charged = true; charge('move'); pushUndo(drag.before); } // энергия — только если модуль сдвинулся
       drag.key = keyOf(id, m.kind ?? 'B');
       drag.pending = true;
       const now = performance.now();
@@ -1187,7 +1198,7 @@ function boot() {
     e.stopImmediatePropagation();
     if (hoverModule) {
       if (!editable()) return;
-      remember();
+      pushUndo();
       st.selected = hoverModule;
     }
     st.rotate(e.deltaY > 0 ? 1 : -1);
@@ -1236,7 +1247,7 @@ function boot() {
     else if (k === 'KeyF') togglePredict();
     else if (k === 'KeyP') toggleSlow();
     else if (k === 'KeyT') toggleLines();
-    else if (k === 'KeyR') { if (e.shiftKey) { remember(); st.clear(); } restart(); }
+    else if (k === 'KeyR') { if (e.shiftKey) { pushUndo(); st.clear(); } restart(); }
     else if (k === 'KeyZ') undo();
     else if (k === 'ArrowUp' || k === 'ArrowDown' || k === 'ArrowLeft' || k === 'ArrowRight') {
       e.preventDefault();
@@ -1255,7 +1266,7 @@ function boot() {
     else if (k === 'KeyX') toggleBlind();
     else if (k === 'KeyB') toggleCompare();
     else if (k === 'KeyC') flyTo(presetOrder[(presetIdx + 1) % presetOrder.length]);
-    else if ((k === 'Delete' || k === 'Backspace') && st.selected) { if (editable('remove')) { remember(); st.remove(st.selected); audio.remove(); layoutChanged(); } }
+    else if ((k === 'Delete' || k === 'Backspace') && st.selected) { if (editable('remove')) { pushUndo(); st.remove(st.selected); audio.remove(); layoutChanged(); } }
   });
 
   /** На заставке сцена сдвинута вправо, слева — меню. */
@@ -1438,7 +1449,7 @@ function boot() {
     place(list) { placeList(list); layoutChanged(); },
     flipSign, toggleKind, get sign() { return sign; }, get quality() { return quality.level; }, get fps() { return quality.fps; }, get demo() { return demo; }, toggleDemo,
     startLevel: (id, brief = false) => startLevel(id === 'sandbox' ? SANDBOX : id === 'storm' ? STORM_LEVEL : LEVEL_BY_ID[id], { brief }),
-    get storm() { return storm; },
+    get storm() { return storm; }, get demoLayout() { return demoLayout; }, get undoDepth() { return undoStack.length; },
     beginMission, openLevels, get menu() { return ['title', 'map', 'brief', 'pause', 'dossier', 'help', 'settings', 'credits'].find((n) => menus.is(n)) ?? null; },
     get coach() { return coach.step; },
     get audioState() { return audio.state; },
