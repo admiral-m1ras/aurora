@@ -142,6 +142,7 @@ export function createHud(root, actions) {
     <div class="r-debrief hidden"><div class="eyebrow">Разбор</div><p></p></div>
     <div class="row r-buttons"><button data-a="restart">Ещё раз <kbd>R</kbd></button><button data-a="levels">Карта миссий</button><button class="primary magnet" data-a="next">Следующая миссия <kbd>Enter</kbd></button></div></div></div>`);
   const hud = [info, meter, center, tool, dock, side];
+  for (const el of hud) el.classList.add('hud-el');
   for (const el of [...hud, result, alert, demo, flash]) root.appendChild(el);
 
   root.addEventListener('click', (e) => {

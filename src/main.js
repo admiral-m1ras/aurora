@@ -9,7 +9,7 @@ import { LevelState, loadProgress, saveProgress, keyOf } from './game/state.js';
 import { SLOT_BY_ID, modulesFromLayout } from './game/slots.js';
 import { measure } from './game/lab.js';
 import { buildField } from './physics/fields.js';
-import { ParticleSim } from './physics/sim.js';
+import { ParticleSim, SPECIES } from './physics/sim.js';
 import { createPlanet } from './render/planet.js';
 import { createSun } from './render/sun.js';
 import { createSky } from './render/sky.js';
@@ -166,7 +166,7 @@ function boot() {
     return open.find((l) => !progress.stars[l.id]) ?? open[open.length - 1];
   }
   menus.setMuteLabels(audio.muted);
-  const lab = createLabPanel(ui, () => closeLab());
+  const lab = createLabPanel(ui, () => closeLab(), () => startFollow());
 
   // --- уровни
   function loadLevel(lv) {
@@ -250,6 +250,8 @@ function boot() {
   }
 
   function showTitle() {
+    stopFollow(false);
+    toggleClean(false);
     mode = 'title';
     hud.setVisible(false);
     lab.hide();
@@ -297,6 +299,8 @@ function boot() {
   }
 
   function restart() {
+    stopFollow(false);
+    audio.mood('calm');
     if (mode === 'play') controls.autoRotate = false;
     phase = 'edit';
     moduleView.setSlotsDim(false);
@@ -357,6 +361,8 @@ function boot() {
 
   function finishWave() {
     phase = 'done';
+    stopFollow(false);
+    audio.mood('calm');
     const flips = wave.flipCount;
     setSignQuiet(1); // каждая попытка начинается с обычного закона
     if (mode === 'title') { setTimeout(() => { if (mode === 'title') startWave(); }, 1500); return; }
@@ -375,6 +381,7 @@ function boot() {
     }
     if (res.win) {
       audio.win();
+      aurora.flare();
       victoryShot();
       const prev = progress.stars[level.id] ?? 0;
       // в режиме показа раскладки готовые: звёзды и обучение в обычный прогресс не пишем
@@ -513,7 +520,7 @@ function boot() {
     }
     const m = measure(sim, labIdx, wave.field, sign);
     lab.update(m, sign);
-    labView.show(m, camera);
+    if (!follow) labView.show(m, camera);
   }
   function pickParticle(cx, cy) {
     if (!wave) return -1;
@@ -542,6 +549,7 @@ function boot() {
   let presetIdx = 0;
   let fly = null;
   function flyTo(name, dur, arc = 0) {
+    if (follow) stopFollow(false);
     const p = PRESETS[name];
     presetIdx = presetOrder.indexOf(name);
     flyToPos(p.pos, p.target, dur, arc);
@@ -568,6 +576,79 @@ function boot() {
       flyToPos([-5.5, 2.2, 8.5], [-0.6, 0, 0], 1.8, 0.8);
     }
     fly.after = () => { controls.autoRotate = true; };
+  }
+
+  // --- полёт с частицей: камера идёт следом, чуть сзади и сверху
+  let follow = null;
+  const fP = new THREE.Vector3(), fV = new THREE.Vector3(), fUp = new THREE.Vector3(), fCam = new THREE.Vector3(), fTgt = new THREE.Vector3();
+  /** Частица для полёта: открытая в лаборатории, иначе самый молодой протон (у него весь путь впереди). */
+  function followCandidate() {
+    if (labIdx >= 0 && sim.alive[labIdx] && sim.uid[labIdx] === labUid) return labIdx;
+    let best = -1, ba = Infinity, bestAny = -1, baa = Infinity;
+    for (let i = 0; i < sim.capacity; i++) {
+      if (!sim.alive[i]) continue;
+      if (sim.age[i] < baa) { baa = sim.age[i]; bestAny = i; }
+      if (sim.species[i] === 0 && sim.age[i] < ba) { ba = sim.age[i]; best = i; }
+    }
+    return best >= 0 ? best : bestAny;
+  }
+  function startFollow() {
+    if (mode !== 'play' || phase !== 'running' || !wave) { hud.toast('Полёт с частицей — во время волны: Пробел, затем V'); return; }
+    if (follow) { stopFollow(true); return; }
+    const i = followCandidate();
+    if (i < 0) return;
+    const o = i * 3;
+    follow = {
+      idx: i, uid: sim.uid[i], blend: 0, lost: 0,
+      dir: new THREE.Vector3(sim.vel[o], sim.vel[o + 1], sim.vel[o + 2]).normalize(),
+      fromPos: camera.position.clone(), fromT: controls.target.clone(),
+    };
+    fly = null;
+    controls.enabled = false;
+    controls.autoRotate = false;
+    controls.minDistance = 0.05;
+    labView.show(null);
+    document.body.classList.add('following');
+    hud.toast(`Летим с частицей: ${SPECIES[sim.species[i]].name}. V или Esc — вернуть камеру`, 3200);
+  }
+  /** Чистый вид: без интерфейса и слотов — для показа и скриншотов. */
+  let clean = false;
+  function toggleClean(v = !clean) {
+    if (v === clean) return;
+    clean = v;
+    ui.classList.toggle('clean', clean);
+    moduleView.setSlotsVisible(!clean);
+    if (clean) hud.toast('Чистый вид. U — вернуть интерфейс', 2200);
+  }
+  function stopFollow(flyBack) {
+    if (!follow) return;
+    follow = null;
+    controls.enabled = true;
+    controls.minDistance = 2.5;
+    document.body.classList.remove('following');
+    if (flyBack) flyTo('side', 1.4, 0.6);
+  }
+  function updateFollow(dt) {
+    const i = follow.idx;
+    if (!(sim.alive[i] && sim.uid[i] === follow.uid)) {
+      // частица долетела: камера ещё немного смотрит на место попадания
+      follow.lost += dt;
+      if (follow.lost > 1.8) stopFollow(true);
+      return;
+    }
+    const o = i * 3;
+    fP.set(sim.pos[o], sim.pos[o + 1], sim.pos[o + 2]);
+    fV.set(sim.vel[o], sim.vel[o + 1], sim.vel[o + 2]).normalize();
+    // направление сглажено: на тугих витках камера не крутится вместе с частицей
+    follow.dir.lerp(fV, 1 - Math.exp(-dt * 2.2)).normalize();
+    fUp.set(0, 1, 0).addScaledVector(follow.dir, -follow.dir.y);
+    if (fUp.lengthSq() < 1e-4) fUp.set(0, 0, 1); else fUp.normalize();
+    fCam.copy(fP).addScaledVector(follow.dir, -0.8).addScaledVector(fUp, 0.3);
+    fTgt.copy(fP).addScaledVector(follow.dir, 0.7);
+    follow.blend = Math.min(1, follow.blend + dt / 1.2);
+    const k = follow.blend * follow.blend * (3 - 2 * follow.blend);
+    camera.position.lerpVectors(follow.fromPos, fCam, k);
+    controls.target.lerpVectors(follow.fromT, fTgt, k);
   }
 
   // --- ввод
@@ -661,7 +742,8 @@ function boot() {
     if (k === 'KeyM') { toggleMute(); return; }
     if (k === 'Backquote') { quality.toggleOverlay(); return; }
     if (k === 'Escape') {
-      if (lab.open) closeLab();
+      if (follow) stopFollow(true);
+      else if (lab.open) closeLab();
       else if (menus.is('help') || menus.is('settings') || menus.is('credits') || menus.is('dossier')) goBack();
       else if (menus.is('map')) mode === 'play' ? (hud.resultOpen ? menus.hideAll() : menus.showPause(level)) : showTitle();
       else if (menus.is('brief')) openLevels();
@@ -691,6 +773,8 @@ function boot() {
     else if (k === 'KeyQ') rotate(-1);
     else if (k === 'KeyE') rotate(1);
     else if (k === 'Digit1' || k === 'Digit2' || k === 'Digit3') { setStrength(+k.slice(-1)); coach.event('aim'); }
+    else if (k === 'KeyV') startFollow();
+    else if (k === 'KeyU') toggleClean();
     else if (k === 'KeyC') flyTo(presetOrder[(presetIdx + 1) % presetOrder.length]);
     else if ((k === 'Delete' || k === 'Backspace') && st.selected) { if (editable()) { st.remove(st.selected); audio.remove(); layoutChanged(); } }
   });
@@ -736,13 +820,14 @@ function boot() {
       controls.target.lerpVectors(fly.fromT, fly.toT, k);
       if (fly.t >= 1) { const after = fly.after; fly = null; after && after(); }
     }
+    if (follow) updateFollow(dt);
     controls.update();
     sky.follow(camera);
 
     const paused = mode === 'play' && menus.anyOpen;
     let sampled = false;
     if (phase === 'running' && wave && !paused) {
-      const scale = lab.open ? 0.12 : slow ? 0.2 : 1;
+      const scale = follow ? 0.3 : lab.open ? 0.12 : slow ? 0.2 : 1;
       acc += dt * scale;
       let n = 0;
       while (acc >= PHYS_DT && n < 6) {
@@ -797,6 +882,7 @@ function boot() {
       const t0 = g.delay ?? 0;
       if (wave.time >= t0 - 3 && !announced.has(`${gi}a`)) {
         announced.add(`${gi}a`);
+        audio.mood('storm');
         if (sign > 0) { hud.alert('Буря через 3 секунды', 'Тот же поток при том же законе ударит в Нептун.<br>Дёрни рычаг: <kbd>L</kbd>', 3000); hud.setLeverPulse(true); }
         else hud.alert('Буря через 3 секунды', 'Закон уже перевёрнут — буря уйдёт мимо', 3000, 'calm');
       }

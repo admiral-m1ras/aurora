@@ -2,7 +2,7 @@
 const f2 = (x) => (isFinite(x) ? x.toFixed(2).replace('.', ',') : '∞');
 const vec = (a) => `(${a.map((c) => f2(c)).join('; ')})`;
 
-export function createLabPanel(root, onClose) {
+export function createLabPanel(root, onClose, onFollow) {
   const el = document.createElement('div');
   el.className = 'panel lab hidden';
   el.innerHTML = `
@@ -17,9 +17,11 @@ export function createLabPanel(root, onClose) {
     <details><summary>Правило левой руки</summary>
       <p>Расположи левую ладонь так, чтобы линии B входили в ладонь, а четыре пальца показывали направление скорости положительной частицы.
       Отогнутый большой палец покажет силу. Для электрона пальцы направляют против скорости.</p></details>
+    <button class="lab-follow">Лететь с частицей <kbd>V</kbd></button>
     <p class="lab-hint">Время замедлено. Пунктирная окружность — окружность кривизны в этой точке.</p>`;
   root.appendChild(el);
   el.querySelector('.lab-close').addEventListener('click', () => onClose());
+  el.querySelector('.lab-follow').addEventListener('click', () => onFollow && onFollow());
   return {
     get open() { return !el.classList.contains('hidden'); },
     show() { el.classList.remove('hidden'); },

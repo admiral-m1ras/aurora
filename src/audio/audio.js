@@ -4,6 +4,10 @@ const KEY = 'aurora-muted';
 export function createAudio() {
   let ctx = null, master = null, drone = null, whistle = null, whistleGain = null;
   let muted = false;
+  // фоновая музыка: медленные аккорды пэда с эхом, синтез без файлов
+  let padIn = null, padLp = null, nextChord = 0, chordNo = 0, mood = 'calm';
+  const CALM = [[220, 261.63, 329.63, 493.88], [174.61, 220, 261.63, 392], [130.81, 196, 261.63, 329.63], [196, 246.94, 293.66, 440]]; // Am9 · Fmaj7 · C · G
+  const STORM = [[207.65, 246.94, 293.66, 349.23], [220, 261.63, 311.13, 415.3]]; // уменьшённые: напряжение бури
   try { muted = localStorage.getItem(KEY) === '1'; } catch { /* без хранилища */ }
 
   function noiseBuffer(sec = 2) {
@@ -26,7 +30,7 @@ export function createAudio() {
     // космический гул: две расстроенные пилы через фильтр с медленным LFO
     const lp = ctx.createBiquadFilter();
     lp.type = 'lowpass'; lp.frequency.value = 260; lp.Q.value = 2;
-    const g = ctx.createGain(); g.gain.value = 0.07;
+    const g = ctx.createGain(); g.gain.value = 0.055;
     for (const [f, type] of [[55, 'sawtooth'], [55.4, 'sawtooth'], [82.5, 'sine'], [110.2, 'triangle']]) {
       const o = ctx.createOscillator(); o.type = type; o.frequency.value = f; o.connect(lp); o.start();
     }
@@ -42,6 +46,40 @@ export function createAudio() {
     whistleGain = ctx.createGain(); whistleGain.gain.value = 0;
     src.connect(bp).connect(whistleGain).connect(master); src.start();
     whistle = bp;
+
+    // пэд: аккорды → фильтр → сухой сигнал и эхо с обратной связью
+    padLp = ctx.createBiquadFilter(); padLp.type = 'lowpass'; padLp.frequency.value = 1100; padLp.Q.value = 0.5;
+    padIn = ctx.createGain(); padIn.gain.value = 0;
+    padIn.gain.setTargetAtTime(1, ctx.currentTime + 0.5, 2.5); // музыка входит плавно
+    const echo = ctx.createDelay(1.5); echo.delayTime.value = 0.62;
+    const fb = ctx.createGain(); fb.gain.value = 0.38;
+    const wet = ctx.createGain(); wet.gain.value = 0.5;
+    padLp.connect(padIn);
+    padIn.connect(master);
+    padIn.connect(echo); echo.connect(fb).connect(echo); echo.connect(wet).connect(master);
+    nextChord = ctx.currentTime + 0.3;
+  }
+
+  function chord(t, notes, len, vol) {
+    for (const f of notes) {
+      for (const det of [-5, 5]) {
+        const o = ctx.createOscillator(); o.type = 'triangle'; o.frequency.value = f; o.detune.value = det;
+        const g = ctx.createGain();
+        g.gain.setValueAtTime(0.0001, t);
+        g.gain.exponentialRampToValueAtTime(vol, t + len * 0.35);
+        g.gain.setValueAtTime(vol, t + len * 0.6);
+        g.gain.exponentialRampToValueAtTime(0.0001, t + len * 1.25);
+        o.connect(g).connect(padLp); o.start(t); o.stop(t + len * 1.25 + 0.1);
+      }
+    }
+  }
+  function music() {
+    if (ctx.currentTime < nextChord - 0.2) return;
+    const storm = mood === 'storm';
+    const set = storm ? STORM : CALM;
+    const len = storm ? 3.2 : 8;
+    chord(nextChord, set[chordNo++ % set.length], len, storm ? 0.036 : 0.028);
+    nextChord += len;
   }
 
   function env(node, t, a, peak, d) {
@@ -81,6 +119,7 @@ export function createAudio() {
     /** Каждый кадр: громкость свиста от числа частиц. */
     update(alive, slow) {
       if (!ctx) return;
+      music();
       const v = Math.min(0.05, Math.sqrt(alive) * 0.003);
       whistleGain.gain.setTargetAtTime(v, ctx.currentTime, 0.2);
       whistle.frequency.setTargetAtTime(slow ? 900 : 2200, ctx.currentTime, 0.3);
@@ -108,5 +147,13 @@ export function createAudio() {
       [554.37, 440, 329.63, 220].forEach((f, i) => tone(f, { a: 0.05, d: 0.7, vol: 0.07, delay: i * 0.07, type: 'sawtooth' }));
     },
     click() { tone(900, { d: 0.04, vol: 0.05 }); },
+    /** Настроение музыки: calm — спокойные аккорды, storm — напряжение перед бурей. */
+    mood(m) {
+      if (m === mood) return;
+      mood = m; chordNo = 0;
+      if (!ctx) return;
+      padLp.frequency.setTargetAtTime(m === 'storm' ? 2200 : 1100, ctx.currentTime, 0.8);
+      nextChord = Math.min(nextChord, ctx.currentTime + 0.4); // новое настроение — со следующей доли
+    },
   };
 }
