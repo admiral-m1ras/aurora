@@ -182,32 +182,55 @@ function boot() {
   });
   // Обучение миссии 1 проверяет раскладку настоящей физикой: «Пускай волну» — только когда прогноз проходит цель.
   // Перебор вариантов растянут на кадры (генератор adviseAim), чтобы не было подвисаний.
-  const aim = { key: '', gen: null, wait: 0, ready: null };
+  const aim = { key: '', gen: null, wait: 0, ready: null, adv: null };
+  // Совет: сначала физика (почему так), клавиша — только если игрок затрудняется: через 7 с или после двух правок без прогресса.
+  const KEY_DELAY = 7000;
+  function showAdvice() {
+    const v = aim.adv;
+    if (!v) return;
+    v.shown = v.edits >= 2 || performance.now() - v.t0 > KEY_DELAY;
+    coach.tip(`${v.why}<span class="c-key ${v.shown ? '' : 'later'}">${v.shown ? v.key : 'Подумай сам — если не выйдет, через пару секунд подскажу клавишу.'}</span>`);
+  }
   function updateAimAdvice(dt) {
     const step = coach.step;
     if (mode !== 'play' || (step !== 'aim' && step !== 'wave') || phase === 'running') { aim.gen = null; return; }
     const key = JSON.stringify(st.layout) + sign;
-    if (key !== aim.key) { aim.key = key; aim.wait = 0.15; aim.gen = null; if (step === 'aim') coach.tip(st.used ? 'Считаю прогноз…' : ''); }
+    if (key !== aim.key) { aim.key = key; aim.wait = 0.15; aim.gen = null; if (step === 'aim' && !aim.adv) coach.tip(st.used ? 'Считаю прогноз…' : ''); }
     if (aim.wait > 0) { aim.wait -= dt; if (aim.wait <= 0 && st.used) aim.gen = adviseAim(level, st.layout, Math.max(0, st.layout.findIndex((m) => keyOf(m.slot, m.kind ?? 'B') === st.selected)), { sign }); return; }
-    if (!aim.gen) return;
+    if (!aim.gen) { if (aim.adv && !aim.adv.shown && step === 'aim' && performance.now() - aim.adv.t0 > KEY_DELAY) showAdvice(); return; }
     // несколько пробных прогонов за кадр, но не дольше ~14 мс
     const t0 = performance.now();
     let r;
     do {
       r = aim.gen.next();
-      if (r.value?.stage === 'full' && !r.value.ready) { aim.ready = null; if (coach.step === 'wave') coach.goto('aim'); coach.tip('Прогноз ниже цели — подбираю подсказку…'); }
+      if (r.value?.stage === 'full' && !r.value.ready) { aim.ready = null; if (coach.step === 'wave') { coach.goto('aim'); aim.adv = null; } if (!aim.adv) coach.tip('Прогноз ниже цели — подбираю подсказку…'); }
     } while (!r.done && performance.now() - t0 < 14);
     if (!r.done) return;
     aim.gen = null;
     const a = r.value;
     if (a.ready) {
       aim.ready = a.value;
+      aim.adv = null;
       if (step === 'aim') coach.event('ready');
     } else {
       aim.ready = null;
       if (step === 'wave') coach.goto('aim');
-      coach.tip(a.text);
+      // тот же совет, что и раньше, — правка не помогла; новый совет — игрок продвинулся, снова сначала «почему»
+      if (aim.adv?.sig === a.key) { aim.adv.edits++; aim.adv.why = a.why; }
+      else aim.adv = { sig: a.key, why: a.why, key: a.key, t0: performance.now(), edits: 0, shown: false };
+      showAdvice();
     }
+  }
+
+  // Первая миссия с обучением: лишние кнопки, камеры и шкала времени спрятаны, чужие слоты приглушены,
+  // пока игрок ставит первый модуль. Всё возвращается, когда обучение закончено или пропущено.
+  let liteOn = false, liteFocus = null;
+  function syncLite() {
+    const step = coach.step;
+    const on = mode === 'play' && level?.id === 1 && !!step && ['hover', 'place', 'aim', 'wave', 'watch'].includes(step);
+    const focus = on && (step === 'hover' || step === 'place') ? 's60_0' : null;
+    if (on !== liteOn) { liteOn = on; ui.classList.toggle('lite', on); }
+    if (focus !== liteFocus) { liteFocus = focus; moduleView.setSlotsFocus(focus); }
   }
 
   /** Какой экран показать после помощи, досье, настроек. */
@@ -309,8 +332,8 @@ function boot() {
       coach.start([
         { id: 'hover', until: 'hover', anchor: slotAt('s60_0'), text: 'Наведи курсор на <b>светящийся слот</b> над планетой. Призрак модуля и пунктир покажут, куда полетят протоны.' },
         { id: 'place', until: 'place', anchor: slotAt('s60_0'), text: '<b>Клик</b> — поставить модуль сюда.' },
-        { id: 'aim', until: 'ready', anchor: slotAt('s60_0'), text: 'Пунктир должен упереться в <b style="color:var(--a1)">зелёное кольцо</b> — северный овал. <kbd>Q</kbd> / <kbd>E</kbd> или колесо мыши поворачивают поле, <kbd>1</kbd> <kbd>2</kbd> <kbd>3</kbd> — сила. Модуль можно и <b>перетащить мышью</b>.' },
-        { id: 'wave', until: 'wave', anchor: rectAt('wave'), below: true, text: () => `<b>Отлично!</b> Прогноз: в северный овал попадёт ≈${Math.round((aim.ready ?? 0) * 100)}% энергии при цели ${Math.round(level.goal.target * 100)}%. <kbd>Пробел</kbd> — пустить волну.` },
+        { id: 'aim', until: 'ready', anchor: slotAt('s60_0'), text: 'Пунктир должен упереться в <b style="color:var(--a1)">зелёное кольцо</b> — северный овал. <kbd>Q</kbd> <kbd>E</kbd> — поле, <kbd>1</kbd> <kbd>2</kbd> <kbd>3</kbd> — сила, модуль можно <b>перетащить</b>.' },
+        { id: 'wave', until: 'wave', anchor: rectAt('wave'), below: true, text: () => `<b>Отлично!</b> Сила q·v×B теперь гнёт поток к полюсу. Прогноз: в северный овал попадёт ≈${Math.round((aim.ready ?? 0) * 100)}% энергии при цели ${Math.round(level.goal.target * 100)}%. <kbd>Пробел</kbd> — пустить волну.` },
         { id: 'watch', until: 'end', anchor: null, text: 'Смотри, как поле закручивает протоны. <b>Клик по частице</b> откроет лабораторию: там считается радиус дуги r = m·v⊥ / (|q|·B).' },
       ]);
     } else if (level.id === 6 && !seen.e) {
@@ -678,11 +701,11 @@ function boot() {
     const counts = !demo && !demoLayout; // готовую раскладку показа (даже после выхода из показа) не засчитываем
     res.flips = flips;
     res.used = st.used;
-    res.why = explainLoss(level, wave.score, res, st.used);
     coach.event('end');
     hud.setLeverPulse(false);
     if (level.goal.type === 'selector') res.bad = selectorValues(level, wave.score).bad;
     if (level.goal.parts) res.storm = partValues(level, wave.score)[level.goal.parts.findIndex((p) => p.avoid)];
+    res.why = explainLoss(level, wave.score, res, st.used); // после res.bad / res.storm: советчику нужны все показатели
     if (level.sandbox) {
       if (wasFollowing) flyTo('side', 1.4, 0.6);
       const T = wave.score.totalEnergy || 1;
@@ -1409,6 +1432,7 @@ function boot() {
     beams.update(t);
     particleView.update(sim, sampled);
     updateLab();
+    syncLite();
     if (coach.active) { coach.hide(menus.anyOpen || hud.resultOpen || !!follow || !!followWait || hud.cutOn); coach.place(); updateAimAdvice(dt); }
     if (wave && mode === 'play') hud.setTime(wave.time, flipTimes);
 
