@@ -33,7 +33,7 @@ export function loadModels() {
         root.traverse((o) => {
           if (!o.isMesh) return;
           o.castShadow = false; o.receiveShadow = false;
-          for (const m of [].concat(o.material)) if (!seen.has(m)) { seen.add(m); if (m.emissiveIntensity > 1) m.emissiveIntensity *= 0.45; }
+          for (const m of [].concat(o.material)) if (!seen.has(m)) { seen.add(m); if (m.emissiveIntensity > 1) m.emissiveIntensity *= name === 'module' ? 0.3 : 0.45; }
         });
         templates[name] = root;
         resolve();

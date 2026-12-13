@@ -217,6 +217,7 @@ export function evaluate(level, score, layout, final) {
   const T = score.totalEnergy || 1;
   let value = 0;
   let extraOk = true, extraHigh = true;
+  let split = null; // для разделения зарядов: [протоны на севере, электроны на юге]
   if (g.type === 'aurora' && g.parts) {
     // несколько частей волны: у одних — свой полюс (считается худшая), другие должны пройти мимо планеты
     const pv = partValues(level, score);
@@ -248,7 +249,8 @@ export function evaluate(level, score, layout, final) {
   } else if (g.type === 'split') {
     // протоны — на север, электроны — на юг; считается худший из двух
     const tp = score.totalBy[0] || 1, te = score.totalBy[1] || 1;
-    value = Math.min(score.northBy[0] / tp, score.southBy[1] / te);
+    split = [score.northBy[0] / tp, score.southBy[1] / te];
+    value = Math.min(...split);
   } else if (g.type === 'selector') {
     // нужная скорость — в детектор, лишние — мимо
     const sv = selectorValues(level, score);
@@ -263,7 +265,7 @@ export function evaluate(level, score, layout, final) {
   const stars = !final || !win ? 0 : 1
     + (layout.length <= level.budget.par ? 1 : 0)
     + ((lower ? value <= g.high : value >= g.high) && extraHigh ? 1 : 0);
-  return { value, progress, win, lossFrac, stars, final };
+  return { value, progress, win, lossFrac, stars, final, ...(split ? { split } : {}) };
 }
 
 /** Безрендерный прогон уровня до конца волны. */

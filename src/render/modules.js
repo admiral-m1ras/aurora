@@ -33,7 +33,7 @@ const COLOR_SEL = new THREE.Color(1.0, 1.0, 1.0);
 
 function makeArrow(color, len) {
   const g = new THREE.Group();
-  const mat = new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.7, depthWrite: false, blending: THREE.AdditiveBlending });
+  const mat = new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.5, depthWrite: false, blending: THREE.AdditiveBlending });
   const shaft = new THREE.Mesh(new THREE.CylinderGeometry(0.035, 0.035, len * 0.75, 10), mat);
   shaft.position.y = -len * 0.125;
   const head = new THREE.Mesh(new THREE.ConeGeometry(0.11, len * 0.25, 14), mat);
@@ -53,6 +53,7 @@ export function createModuleView() {
   for (const s of SLOTS) {
     const m = new THREE.Mesh(slotGeo, new THREE.MeshBasicMaterial({ color: SLOT_COLORS[s.shell] ?? 0x3fb8e0, transparent: true, opacity: s.shell ? 0.4 : 0.55 }));
     m.userData.baseColor = SLOT_COLORS[s.shell] ?? 0x3fb8e0;
+    m.userData.baseOpacity = m.material.opacity;
     m.position.set(...s.pos);
     const pick = new THREE.Mesh(pickGeo, pickMat);
     pick.userData.slot = s.id;
@@ -153,6 +154,8 @@ export function createModuleView() {
         s.material.color.set(h ? 0xffffff : s.userData.baseColor);
       }
     },
+    /** Во время волны слоты почти прозрачные, чтобы не спорить с частицами. */
+    setSlotsDim(dim) { for (const s of slotMeshes) s.material.opacity = s.userData.baseOpacity * (dim ? 0.15 : 1); },
     setSlotsVisible(v) { slotsOn = v; for (const s of slotMeshes) s.visible = v && !usedSlots.has(s.userData.slot); },
     update(t) {
       for (const s of slotMeshes) s.rotation.y = t * 0.8;

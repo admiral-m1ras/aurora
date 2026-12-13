@@ -110,7 +110,7 @@ export function createHud(root, actions) {
     </div></div>`);
   const center = h(`<div class="hud-center">
     <div class="formula" title="Сила Лоренца"><span class="f-eyebrow">закон</span><span class="f-body">F = q·(E + <span class="sign">v×B</span>)</span></div>
-    <div class="timeline hidden"><div class="tl-track"><div class="tl-segs"></div><div class="tl-flips"></div><div class="tl-cursor"></div></div><div class="tl-labels"></div></div>
+    <div class="timeline hidden"><div class="tl-track"><div class="tl-segs"></div><div class="tl-flips"></div><div class="tl-cursor"></div></div><div class="tl-labels"></div><span class="tl-now">0,0 с</span></div>
     <div class="comms" style="opacity:0"><span class="c-src">ЦУП</span><span class="c-text"></span></div></div>`);
   const tool = h(`<div class="panel hud-tool"><div class="eyebrow t-title">Модуль</div>
     <div class="seg t-kind-row"><button data-k="B" title="Магнитный модуль (G)">B · магнитный</button><button data-k="E" title="Электрический модуль (G)">E · электрический</button></div>
@@ -220,6 +220,7 @@ export function createHud(root, actions) {
     setTime(t, flips = []) {
       if (!tl) return;
       center.querySelector('.tl-cursor').style.left = `${Math.min(100, (t / tl.total) * 100)}%`;
+      center.querySelector('.tl-now').textContent = `${t.toFixed(1).replace('.', ',')} с`;
       const f = center.querySelector('.tl-flips');
       if (f.childElementCount !== flips.length) f.innerHTML = flips.map((x) => `<i style="left:${Math.min(100, (x / tl.total) * 100)}%"></i>`).join('');
     },
@@ -269,7 +270,11 @@ export function createHud(root, actions) {
       const v = pct(res.value), t = pct(g.target);
       let text, stats;
       const st = () => `${res.used ?? '—'} / ${level.budget.modules}`;
-      if (g.type === 'selector') {
+      if (g.type === 'split' && res.split) {
+        const [p, e] = res.split.map(pct);
+        stats = [['протоны → север', p], ['электроны → юг', e], ['модулей', st(res)]];
+        text = res.win ? `Итог ${v} — считается по более слабому потоку (цель ${t} для каждого).` : `Нужно от ${t} и протонов на севере, и электронов на юге; итог считается по более слабому потоку.`;
+      } else if (g.type === 'selector') {
         const bad = res.bad ?? 0;
         stats = [['нужных', v], ['лишних', pct(bad)], ['модулей', st(res)]];
         text = res.win ? '' : `Нужно от ${t} нужных и не больше ${pct(g.maxBad)} лишних. Проверь отношение E / B: прямо летят только частицы с v = E / B.`;
