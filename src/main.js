@@ -9,6 +9,7 @@ import { LevelState, loadProgress, saveProgress, keyOf } from './game/state.js';
 import { SLOT_BY_ID, modulesFromLayout } from './game/slots.js';
 import { measure } from './game/lab.js';
 import { buildField, magLatitude } from './physics/fields.js';
+import { renderPlanetThumbs } from './render/thumbs.js';
 import { ParticleSim, SPECIES } from './physics/sim.js';
 import { createPlanet } from './render/planet.js';
 import { createSun } from './render/sun.js';
@@ -979,6 +980,8 @@ function boot() {
     else if (LEVEL_BY_ID[+params.get('level')]) startLevel(LEVEL_BY_ID[+params.get('level')]);
     else showTitle();
     requestAnimationFrame(frame);
+    // снимки планет для карты миссий — после старта, чтобы не задерживать первый кадр
+    setTimeout(() => renderPlanetThumbs(PLANETS).then((t) => menus.setThumbs(t)).catch(() => { /* останутся CSS-сферы */ }), 900);
   });
   // заставка со счётчиком закрывает первый кадр; при прямом входе в уровень её нет
   if (!params.has('sandbox') && !LEVEL_BY_ID[+params.get('level')]) runIntro(ready).then(() => menus.replay());
