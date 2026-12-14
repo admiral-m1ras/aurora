@@ -98,6 +98,11 @@ test('ЦУП объясняет причину по настоящей геом�
   assert.doesNotMatch(stormWhy(polar, [{ slot: 's45_0', axis: 3, strength: 3 }], eB), /против поля Земли/);
   // модуль далеко от потока
   assert.match(stormWhy(front, [{ slot: 's0_315', axis: 2, strength: 3 }], eB), /не было модуля/);
+  // модуль за планетой — на прямой потока, но поток до него не долетает (ревью 10)
+  assert.match(stormWhy(front, [{ slot: 's0_180', axis: 2, strength: 3 }], eB), /за планетой/);
+  // запасная фраза: «прибавь силу» — только если сила не максимальная
+  assert.match(stormWhy(diag, [{ slot: 's0_45', axis: 0, strength: 2 }], eB), /прибавь силу/);
+  assert.doesNotMatch(stormWhy(diag, [{ slot: 's0_45', axis: 0, strength: 3 }], eB), /прибавь силу/);
   // жёсткий полярный поток, один модуль
   assert.match(stormWhy(polar, [{ slot: 's30_0', axis: 2, strength: 3 }], eB), /второй за первым/);
 });

@@ -139,21 +139,28 @@ export function stormWhy(w, layout, earthB) {
     return [[g.x ?? src.x, g.y ?? src.y, g.z ?? src.z], [d[0] / k, d[1] / k, d[2] / k]];
   });
   const near = [];
+  let behind = false;
   for (const m of layout) {
     if ((m.kind ?? 'B') !== 'B') continue;
     const c = SLOT_BY_ID[m.slot].pos;
-    // поток проходит через область модуля (радиус 1,2)
-    const hit = lines.find(([p, d]) => {
+    for (const [p, d] of lines) {
       const r = [c[0] - p[0], c[1] - p[1], c[2] - p[2]], t = r[0] * d[0] + r[1] * d[1] + r[2] * d[2];
-      return Math.hypot(r[0] - t * d[0], r[1] - t * d[1], r[2] - t * d[2]) < 1.25;
-    });
-    if (hit) near.push({ m, c, d: hit[1], b: AXES[m.axis].v });
+      // поток проходит через область модуля (радиус 1,2)…
+      if (Math.hypot(r[0] - t * d[0], r[1] - t * d[1], r[2] - t * d[2]) >= 1.25) continue;
+      // …но только до планеты (она в начале координат): модуль за ней поток уже не застанет
+      const tp = -(p[0] * d[0] + p[1] * d[1] + p[2] * d[2]);
+      if (t > tp) { behind = true; continue; }
+      near.push({ m, c, d, b: AXES[m.axis].v });
+      break;
+    }
   }
-  if (!near.length) return 'На пути потока не было модуля.';
+  if (!near.length) return behind ? 'Модуль за планетой: поток долетает до Земли раньше. Ставь модуль между Солнцем и Землёй.' : 'На пути потока не было модуля.';
   const be = [0, 0, 0];
   if (near.some(({ c, b }) => cos3(b, earthB(c[0], c[1], c[2], be)) < -0.5)) return 'Поле модуля против поля Земли: они гнут поток в разные стороны, и он доходит до планеты.';
   if (near.every(({ d, b }) => Math.abs(cos3(b, d)) > 0.9)) return 'Поле вдоль потока: v×B = 0 — сила не действует.';
   if (w.kind >= 6 && near.every(({ m }) => m.strength < 3)) return 'Поток жёсткий: радиус дуги велик — нужна сила 3.';
   if ((w.sector === 'north' || w.sector === 'south') && near.length < 2) return 'С полюса одного модуля мало — поставь второй за первым.';
-  return 'Сила q·v×B уводит поток от Земли недостаточно — поверни поле или прибавь силу.';
+  return near.some(({ m }) => m.strength < 3)
+    ? 'Сила q·v×B уводит поток от Земли недостаточно — поверни поле или прибавь силу.'
+    : 'Сила q·v×B уводит поток от Земли недостаточно — поверни поле или поставь на пути второй модуль.';
 }
