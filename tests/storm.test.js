@@ -1,7 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { runHeadless } from '../src/game/wave.js';
-import { stormWave, stormLevel, stormBeams, SECTOR_SLOT, STORM_LEVEL } from '../src/game/storm.js';
+import { stormWave, stormLevel, stormBeams, stormWhy, SECTOR_SLOT, STORM_LEVEL } from '../src/game/storm.js';
+import { buildField } from '../src/physics/fields.js';
+import { FIELD_UNITS } from '../src/game/wave.js';
+import { PLANETS } from '../src/game/planets.js';
 import { SLOT_BY_ID } from '../src/game/slots.js';
 
 const frac = (w, layout) => {
@@ -78,4 +81,23 @@ test('шторм: поле на север складывается с поле�
   assert.ok(frac(w, [{ slot: 's0_0', axis: 2, strength: 3 }]) < 0.03, '+Y держит');
   assert.ok(frac(w, [{ slot: 's0_0', axis: 3, strength: 3 }]) > none + 0.05, '−Y ослабляет защиту');
   assert.ok(frac(w, [{ slot: 's0_0', axis: 0, strength: 3 }]) > none - 0.1, 'поле вдоль потока почти не действует: v×B = 0');
+});
+
+test('ЦУП объясняет причину по настоящей геометрии потока и поля Земли', () => {
+  const eB = buildField(PLANETS.earth, [], FIELD_UNITS).B;
+  const front = stormWave(1, 1), diag = stormWave(4, 2), polar = stormWave(7, 5);
+  assert.equal(diag.sector, 'near');
+  assert.equal(polar.sector, 'north');
+  // поле +X вдоль прямого потока: v×B = 0
+  assert.match(stormWhy(front, [{ slot: 's0_0', axis: 0, strength: 3 }], eB), /v×B = 0/);
+  // у диагонального потока [1, 0, −1] поле +X — не «вдоль»: сила есть (ревью 9)
+  assert.doesNotMatch(stormWhy(diag, [{ slot: 's0_45', axis: 0, strength: 3 }], eB), /v×B = 0/);
+  // у экватора поле Земли на север: модуль на юг — против него
+  assert.match(stormWhy(front, [{ slot: 's0_0', axis: 3, strength: 3 }], eB), /против поля Земли/);
+  // на широте 45° поле Земли смотрит в основном вдоль X — «против» там не говорим
+  assert.doesNotMatch(stormWhy(polar, [{ slot: 's45_0', axis: 3, strength: 3 }], eB), /против поля Земли/);
+  // модуль далеко от потока
+  assert.match(stormWhy(front, [{ slot: 's0_315', axis: 2, strength: 3 }], eB), /не было модуля/);
+  // жёсткий полярный поток, один модуль
+  assert.match(stormWhy(polar, [{ slot: 's30_0', axis: 2, strength: 3 }], eB), /второй за первым/);
 });

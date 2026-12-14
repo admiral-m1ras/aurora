@@ -22,7 +22,7 @@ import { createModuleView } from './render/modules.js';
 import { computePrediction, createPredictionView } from './render/predict.js';
 import { createTraces } from './render/traces.js';
 import { createBeams } from './render/beams.js';
-import { STORM_LEVEL, STORM, stormWave, stormLevel, stormDamage, stormPoints, stormBeams } from './game/storm.js';
+import { STORM_LEVEL, STORM, stormWave, stormLevel, stormDamage, stormPoints, stormBeams, stormWhy } from './game/storm.js';
 import { createSatellites } from './render/satellites.js';
 import { createLabView } from './render/labview.js';
 import { createPost } from './render/post.js';
@@ -524,28 +524,9 @@ function boot() {
     storm.gap = STORM.gap;
     beams.show(stormBeams(storm.next));
     audio.mood('calm');
-    const why = clean || storm.waveDmg < 0.08 ? '' : stormWhy(storm.w);
+    const why = clean || storm.waveDmg < 0.08 ? '' : stormWhy(storm.w, st.layout, buildField(planetDef, [], FIELD_UNITS).B);
     hud.comms(clean ? `Волна ${storm.n} отражена чисто: +${bonus}, атмосфера +${Math.round(STORM.heal * 100)}%` : `Волна ${storm.n} прошла: атмосфера −${Math.round(storm.waveDmg * 100)}%, без восстановления.${why ? ` ${why}` : ` +${bonus}`}`, why ? 3900 : 2600);
     hud.alert(`Волна ${storm.n + 1} через ${STORM.gap} с · ${storm.next.title}`, storm.next.warn, STORM.gap * 1000, storm.next.kind >= 6 ? 'storm' : 'calm');
-  }
-  /** Почему волна прошла: что с модулями на пути опасного потока — физикой, а не клавишей. */
-  function stormWhy(w) {
-    const src = w.wave.source;
-    const lines = w.wave.groups.filter((g) => g.danger).map((g) => {
-      const d = g.dir ?? [1, 0, 0], k = Math.hypot(...d);
-      return [[g.x ?? src.x, g.y ?? src.y, g.z ?? src.z], d.map((x) => x / k)];
-    });
-    const near = st.layout.filter((m) => (m.kind ?? 'B') === 'B' && lines.some(([p, d]) => {
-      const c = SLOT_BY_ID[m.slot].pos, r = [c[0] - p[0], c[1] - p[1], c[2] - p[2]];
-      const t = r[0] * d[0] + r[1] * d[1] + r[2] * d[2];
-      return Math.hypot(r[0] - t * d[0], r[1] - t * d[1], r[2] - t * d[2]) < 1.25; // поток проходит через область модуля (радиус 1,2)
-    }));
-    if (!near.length) return 'На пути потока не было модуля.';
-    if (near.some((m) => m.axis === 3)) return 'Поле модуля на юг — против поля Земли: защита слабее, чем без модуля.';
-    if (near.every((m) => m.axis <= 1)) return 'Поле вдоль потока: v×B = 0 — сила не действует.';
-    if (w.kind >= 6 && near.every((m) => m.strength < 3)) return 'Поток жёсткий: радиус дуги велик — нужна сила 3.';
-    if ((w.sector === 'north' || w.sector === 'south') && near.length < 2) return 'С полюса одного модуля мало — поставь второй за первым.';
-    return '';
   }
   function stormOver() {
     storm.over = true;
