@@ -356,6 +356,7 @@ function boot() {
 
   function showTitle() {
     stopFollow(false);
+    setBort(false);
     toggleClean(false);
     mode = 'title';
     hud.setVisible(false);
@@ -579,7 +580,7 @@ function boot() {
     cine = { then, onSkip, timers: [] };
     for (const sh of shots) {
       const run = () => {
-        if (sh.cut) { fly = null; camera.position.set(...sh.cut[0]); controls.target.set(...sh.cut[1]); controls.autoRotate = false; if (sh.at > 0) { hud.cutFlash(); audio.hit(); } }
+        if (sh.cut) { setBort(false); fly = null; camera.position.set(...sh.cut[0]); controls.target.set(...sh.cut[1]); controls.autoRotate = false; if (sh.at > 0) { hud.cutFlash(); audio.hit(); } }
         if (sh.to) flyToPos(sh.to[0], sh.to[1], sh.dur, sh.arc ?? 0);
         if (sh.after) { if (fly) fly.after = sh.after; else sh.after(); }
         if (sh.fov) fovAnim = { from: sh.fov[0], to: sh.fov[1], t: 0, dur: sh.fovDur ?? sh.dur };
@@ -990,17 +991,36 @@ function boot() {
     side: { pos: [-2.4, 1.4, 12.5], target: [-2.6, 0.1, 0] },
     sun: { pos: [-9, 2.6, 2.2], target: [0, 0.4, 0] },
     pole: { pos: [-1.2, 11, 1.2], target: [-1.2, 0, 0] },
+    bort: { pos: [4.2, 2.6, 6.2], target: [-2.2, -0.2, -0.6] },
   };
-  const presetOrder = ['side', 'sun', 'pole'];
+  const presetOrder = ['side', 'sun', 'pole', 'bort'];
   let presetIdx = 0;
   let fly = null;
+  // --- «Борт»: вид из кабины станции — рамка иллюминатора и лёгкое покачивание (только картинка, физика не меняется)
+  const bortFrame = document.createElement('div');
+  bortFrame.className = 'bort-frame';
+  bortFrame.innerHTML = '<i class="bf-c tl"></i><i class="bf-c tr"></i><i class="bf-c bl"></i><i class="bf-c br"></i><div class="bf-label">Борт «Aurora» · вид из кабины</div>';
+  app.after(bortFrame);
+  let bort = false;
+  const bortSway = new THREE.Vector3();
+  function setBort(v) {
+    if (bort === v) return;
+    bort = v;
+    bortFrame.classList.toggle('on', v);
+    if (!v) { camera.position.sub(bortSway); bortSway.set(0, 0, 0); }
+  }
   function flyTo(name, dur, arc = 0) {
     if (follow) stopFollow(false);
     const p = PRESETS[name];
     presetIdx = presetOrder.indexOf(name);
-    flyToPos(p.pos, p.target, dur, arc);
+    flyToPos(p.pos, p.target, dur ?? (name === 'bort' ? 1.4 : undefined), name === 'bort' && !arc ? 0.8 : arc);
+    if (name === 'bort') {
+      setBort(true);
+      if (mode === 'play' && !cine) hud.toast('Вид из кабины станции «Aurora». C — другие камеры', 2400);
+    }
   }
   function flyToPos(pos, target, dur = demo ? 0.55 : 0.9, arc = 0) {
+    setBort(false);
     controls.autoRotate = false;
     fly = { t: 0, dur, arc, from: camera.position.clone(), fromT: controls.target.clone(), to: new THREE.Vector3(...pos), toT: new THREE.Vector3(...target) };
   }
@@ -1072,6 +1092,7 @@ function boot() {
     else if (late) followWait = null;
   }
   function beginFollow(i) {
+    setBort(false);
     const o = i * 3;
     follow = {
       idx: i, uid: sim.uid[i], blend: 0, lost: 0,
@@ -1415,7 +1436,12 @@ function boot() {
     }
     if (follow) updateFollow(dt);
     else if (followWait) updateFollowWait(dt);
+    camera.position.sub(bortSway); bortSway.set(0, 0, 0);
     controls.update();
+    if (bort && !fly) {
+      bortSway.set(Math.sin(t * 0.53) * 0.035, Math.sin(t * 0.71 + 1) * 0.025, Math.cos(t * 0.37) * 0.03);
+      camera.position.add(bortSway);
+    }
     // объектив катсцены: плавный наезд или отъезд
     if (fovAnim) {
       fovAnim.t = Math.min(1, fovAnim.t + dt / Math.max(0.01, fovAnim.dur));
