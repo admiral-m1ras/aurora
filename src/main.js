@@ -619,7 +619,14 @@ function boot() {
   }
   function introCut(then) {
     const isStorm = !!level.storm;
-    const lines = (isStorm ? SCRIPT.storm : SCRIPT[level.id])?.intro ?? [];
+    let lines = (isStorm ? SCRIPT.storm : SCRIPT[level.id])?.intro ?? [];
+    // пролог: один раз, перед самой первой миссией — зачем существует станция «Aurora»
+    const seen = progress.seen ?? (progress.seen = {});
+    if (!isStorm && !demo && SCRIPT[level.id]?.prologue && !seen.prologue) {
+      lines = [...SCRIPT[level.id].prologue, ...lines];
+      seen.prologue = true;
+      saveProgress(progress);
+    }
     const { subs, end } = subsTimeline(demo ? lines.slice(0, 1) : lines, demo ? 0.8 : 1.3);
     const D = Math.max(demo ? 3.2 : 5, end + 0.4);
     sun.flare();
