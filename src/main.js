@@ -62,7 +62,7 @@ function boot() {
 
   const scene = new THREE.Scene();
   const camera = new THREE.PerspectiveCamera(45, 1, 0.05, 1000);
-  const cockpit = createCockpit();
+  const cockpit = createCockpit(scene);
   const controls = new OrbitControls(camera, renderer.domElement);
   controls.enableDamping = true;
   controls.minDistance = 2.5;
@@ -625,10 +625,13 @@ function boot() {
     const { subs, end } = subsTimeline(SCRIPT[level.id].prologue, 1.6);
     const D = end + 0.8;
     const p = PRESETS.bort;
+    // камера медленно подаётся вперёд внутри кабины — к креслу пилота
+    const back = new THREE.Vector3(...p.pos).sub(new THREE.Vector3(...p.target)).normalize().multiplyScalar(0.3).add(new THREE.Vector3(...p.pos));
+    back.y += 0.06;
     sun.flare(1.6);
     audio.intro(false);
     playCut({ onSub: () => audio.blip(), kind: 'intro', dur: D, titleOut: 3.4, subs, eyebrow: 'Пролог', title: 'Станция «Aurora»', tag: '', loc: 'орбита Земли' },
-      [{ at: 0, cut: [[p.pos[0] + 1.6, p.pos[1] + 0.9, p.pos[2] + 2.2], p.target], to: [p.pos, p.target], dur: D, bort: true }], then, then);
+      [{ at: 0, cut: [back.toArray(), p.target], to: [p.pos, p.target], dur: D, bort: true }], then, then);
   }
   function introCut(then) {
     const isStorm = !!level.storm;
@@ -1015,6 +1018,9 @@ function boot() {
     bort: { pos: [4.2, 2.6, 6.2], target: [-2.2, -0.2, -0.6] },
   };
   const presetOrder = ['side', 'sun', 'pole', 'bort'];
+  cockpit.setPose(PRESETS.bort.pos, PRESETS.bort.target);
+  const bortEye = new THREE.Vector3(...PRESETS.bort.pos);
+  const look = { yaw: 0, pitch: 0, ty: 0, tp: 0, drag: null };
   let presetIdx = 0;
   let fly = null;
   // --- «Борт»: вид из кабины станции — рамка иллюминатора и лёгкое покачивание (только картинка, физика не меняется)
@@ -1026,8 +1032,10 @@ function boot() {
   function setBort(v) {
     if (bort === v) return;
     bort = v;
-    bortFrame.classList.toggle('on', v);
-    cockpit.visible = v;
+    // в кабине камера не облетает планету: мышью поворачиваем голову (см. look), кабина стоит на месте
+    controls.enableRotate = controls.enableZoom = controls.enablePan = !v;
+    look.yaw = look.pitch = look.ty = look.tp = 0; look.drag = null;
+    if (!v) cockpit.visible = false;
     if (!v) { camera.position.sub(bortSway); bortSway.set(0, 0, 0); }
   }
   function flyTo(name, dur, arc = 0) {
@@ -1037,7 +1045,7 @@ function boot() {
     flyToPos(p.pos, p.target, dur ?? (name === 'bort' ? 1.4 : undefined), name === 'bort' && !arc ? 0.8 : arc);
     if (name === 'bort') {
       setBort(true);
-      if (mode === 'play' && !cine) hud.toast('Вид из кабины станции «Aurora». C — другие камеры', 2400);
+      if (mode === 'play' && !cine) hud.toast('Ты в кабине станции «Aurora». Тяни мышью — оглядеться. C — другие камеры', 3000);
     }
   }
   function flyToPos(pos, target, dur = demo ? 0.55 : 0.9, arc = 0) {
@@ -1324,6 +1332,14 @@ function boot() {
   window.addEventListener('blur', endDrag);
 
   canvas.addEventListener('contextmenu', (e) => e.preventDefault());
+  // кабина: перетаскивание мышью поворачивает голову пилота (модуль под курсором по-прежнему тащится)
+  canvas.addEventListener('pointerdown', (e) => { if (bort && !drag && !cine) look.drag = [e.clientX, e.clientY, look.ty, look.tp]; });
+  window.addEventListener('pointermove', (e) => {
+    if (!look.drag || !bort || drag) return;
+    look.ty = THREE.MathUtils.clamp(look.drag[2] - (e.clientX - look.drag[0]) * 0.004, -1.1, 1.1);
+    look.tp = THREE.MathUtils.clamp(look.drag[3] - (e.clientY - look.drag[1]) * 0.004, -0.55, 0.45);
+  });
+  window.addEventListener('pointerup', () => { look.drag = null; });
   canvas.addEventListener('wheel', (e) => {
     if (mode !== 'play' || !(hoverModule || hoverSlot)) return;
     e.preventDefault();
@@ -1461,13 +1477,19 @@ function boot() {
     camera.position.sub(bortSway); bortSway.set(0, 0, 0);
     controls.update();
     if (bort) {
-      cockpit.update(t);
-      const sel = st?.find(st.selected);
+      // кабина видна, когда глаз уже в кресле (при подлёте камера влетает в неё)
+      cockpit.visible = camera.position.distanceTo(bortEye) < 0.6;
+      const lk = 1 - Math.exp(-dt * 10);
+      look.yaw += (look.ty - look.yaw) * lk; look.pitch += (look.tp - look.pitch) * lk;
+      camera.rotateY(look.yaw); camera.rotateX(look.pitch);
+      cockpit.update(t, dt, sim?.count ?? 0);
+      const sel = st?.find(st.selected) ?? st?.layout?.[0];
+      cockpit.setField(sel?.kind ?? 'B', sel ? AXES[sel.axis].v : [0, 0, -1], sel?.strength ?? 1, sign, !sel);
       cockpit.setInfo(sel ? [`Модуль ${sel.kind ?? 'B'} · ${AXES[sel.axis].name} · сила ${sel.strength}`, ...effectText(sel.kind ?? 'B', sel.axis, sign).split(', ')]
         : wave ? ['Волна идёт: поле поворачивает', 'заряды, а не разгоняет их'] : ['Выбери модуль —', 'здесь будет его сила'], sign < 0);
     }
     if (bort && !fly) {
-      bortSway.set(Math.sin(t * 0.53) * 0.035, Math.sin(t * 0.71 + 1) * 0.025, Math.cos(t * 0.37) * 0.03);
+      bortSway.set(Math.sin(t * 0.53) * 0.006, Math.sin(t * 0.71 + 1) * 0.004, Math.cos(t * 0.37) * 0.005);
       camera.position.add(bortSway);
     }
     // объектив катсцены: плавный наезд или отъезд

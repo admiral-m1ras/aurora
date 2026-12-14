@@ -96,12 +96,12 @@ export function createSun(radius = 3.5) {
   // блики объектива: Солнце за планетой — блики гаснут сами (проверка глубины в Lensflare)
   const glow = flareTex('glow', 256), hex = flareTex('hex'), ring = flareTex('ring');
   const lens = new Lensflare();
-  lens.addElement(new LensflareElement(glow, 420, 0, new THREE.Color(1.0, 0.72, 0.4)));
+  lens.addElement(new LensflareElement(glow, 240, 0, new THREE.Color(1.0, 0.72, 0.4)));
   lens.addElement(new LensflareElement(hex, 60, 0.35, new THREE.Color(0.2, 0.55, 0.5)));
   lens.addElement(new LensflareElement(hex, 90, 0.55, new THREE.Color(0.55, 0.33, 0.15)));
   lens.addElement(new LensflareElement(ring, 170, 0.75, new THREE.Color(0.18, 0.3, 0.55)));
   lens.addElement(new LensflareElement(hex, 45, 0.92, new THREE.Color(0.3, 0.6, 0.42)));
-  lens.addElement(new LensflareElement(glow, 120, 1.15, new THREE.Color(0.55, 0.4, 0.3)));
+  lens.addElement(new LensflareElement(glow, 70, 1.15, new THREE.Color(0.3, 0.22, 0.16)));
   lens.raycast = () => {};
   group.add(lens);
   let flare = 0;
