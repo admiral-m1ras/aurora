@@ -54,6 +54,8 @@ function boot() {
     document.body.innerHTML = '<div class="nowebgl"><div>Браузер не поддерживает WebGL2, без него «Aurora» не запустится.<br>Откройте игру в свежем Chrome или Edge и проверьте, что аппаратное ускорение включено (Настройки → Система).</div></div>';
     return;
   }
+  const SHIP_MIN = 5.4, SHIP_PITCH = -0.1; // корабль не подлетает ближе внешней оболочки слотов
+  let shipHinted = false;
   const app = document.getElementById('app');
   const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
   renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
@@ -65,8 +67,9 @@ function boot() {
   const cockpit = createCockpit(scene);
   const controls = new OrbitControls(camera, renderer.domElement);
   controls.enableDamping = true;
-  controls.minDistance = 2.5;
+  controls.minDistance = SHIP_MIN;
   controls.maxDistance = 45;
+  controls.enablePan = false; // правая кнопка — оглядеться в кабине
   controls.autoRotateSpeed = 0.35;
 
   const post = createPost(renderer, scene, camera);
@@ -1032,10 +1035,7 @@ function boot() {
   function setBort(v) {
     if (bort === v) return;
     bort = v;
-    // в кабине камера не облетает планету: мышью поворачиваем голову (см. look), кабина стоит на месте
-    controls.enableRotate = controls.enableZoom = controls.enablePan = !v;
     look.yaw = look.pitch = look.ty = look.tp = 0; look.drag = null;
-    if (!v) cockpit.visible = false;
     if (!v) { camera.position.sub(bortSway); bortSway.set(0, 0, 0); }
   }
   function flyTo(name, dur, arc = 0) {
@@ -1150,7 +1150,7 @@ function boot() {
     if (!follow) return;
     follow = null;
     controls.enabled = true;
-    controls.minDistance = 2.5;
+    controls.minDistance = SHIP_MIN;
     document.body.classList.remove('following');
     if (flyBack) flyTo('side', 1.4, 0.6);
   }
@@ -1333,9 +1333,9 @@ function boot() {
 
   canvas.addEventListener('contextmenu', (e) => e.preventDefault());
   // кабина: перетаскивание мышью поворачивает голову пилота (модуль под курсором по-прежнему тащится)
-  canvas.addEventListener('pointerdown', (e) => { if (bort && !drag && !cine) look.drag = [e.clientX, e.clientY, look.ty, look.tp]; });
+  canvas.addEventListener('pointerdown', (e) => { if (e.button === 2 && mode === 'play' && !drag && !cine) look.drag = [e.clientX, e.clientY, look.ty, look.tp]; });
   window.addEventListener('pointermove', (e) => {
-    if (!look.drag || !bort || drag) return;
+    if (!look.drag || drag) return;
     look.ty = THREE.MathUtils.clamp(look.drag[2] - (e.clientX - look.drag[0]) * 0.004, -1.1, 1.1);
     look.tp = THREE.MathUtils.clamp(look.drag[3] - (e.clientY - look.drag[1]) * 0.004, -0.55, 0.45);
   });
@@ -1413,7 +1413,7 @@ function boot() {
     else if (k === 'KeyU') toggleClean();
     else if (k === 'KeyX') toggleBlind();
     else if (k === 'KeyB') toggleCompare();
-    else if (k === 'KeyC') flyTo(presetOrder[(presetIdx + 1) % presetOrder.length]);
+    else if (k === 'KeyC') { flyTo('side', 1.2, 0.6); hud.toast('Корабль вернулся на исходную точку', 1800); }
     else if ((k === 'Delete' || k === 'Backspace') && st.selected) { if (editable('remove')) { pushUndo(); st.remove(st.selected); audio.remove(); layoutChanged(); } }
   });
 
@@ -1476,9 +1476,14 @@ function boot() {
     else if (followWait) updateFollowWait(dt);
     camera.position.sub(bortSway); bortSway.set(0, 0, 0);
     controls.update();
-    if (bort) {
-      // кабина видна, когда глаз уже в кресле (при подлёте камера влетает в неё)
-      cockpit.visible = camera.position.distanceTo(bortEye) < 0.6;
+    // корабль: в игре камера — это всегда глаз пилота в кабине. Мышь — лететь вокруг планеты (OrbitControls),
+    // колесо — ближе/дальше, правая кнопка — повернуть голову. В катсценах — внешние кадры (кроме кадров из кабины).
+    const ship = mode === 'play' && !follow && !followWait && (!cine || bort) && camera.position.distanceTo(controls.target) > SHIP_MIN - 0.6;
+    cockpit.visible = ship;
+    if (ship) {
+      camera.rotateX(SHIP_PITCH); // нос корабля чуть ниже планеты: пульт не закрывает нижние слоты
+      cockpit.setFromCamera(camera);
+      if (!shipHinted && !cine && !menus.anyOpen) { shipHinted = true; hud.toast('Ты в кабине корабля. Тяни мышью — лети вокруг планеты, колесо — ближе/дальше, правая кнопка — оглядеться, C — на исходную', 5200); }
       const lk = 1 - Math.exp(-dt * 10);
       look.yaw += (look.ty - look.yaw) * lk; look.pitch += (look.tp - look.pitch) * lk;
       camera.rotateY(look.yaw); camera.rotateX(look.pitch);
@@ -1488,7 +1493,7 @@ function boot() {
       cockpit.setInfo(sel ? [`Модуль ${sel.kind ?? 'B'} · ${AXES[sel.axis].name} · сила ${sel.strength}`, ...effectText(sel.kind ?? 'B', sel.axis, sign).split(', ')]
         : wave ? ['Волна идёт: поле поворачивает', 'заряды, а не разгоняет их'] : ['Выбери модуль —', 'здесь будет его сила'], sign < 0);
     }
-    if (bort && !fly) {
+    if (ship && !fly) {
       bortSway.set(Math.sin(t * 0.53) * 0.006, Math.sin(t * 0.71 + 1) * 0.004, Math.cos(t * 0.37) * 0.005);
       camera.position.add(bortSway);
     }

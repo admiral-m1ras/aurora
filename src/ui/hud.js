@@ -38,7 +38,7 @@ export function effectText(kind, axis, sign = 1) {
   const names = [
     [[1, 0, 0], 'быстрее'], [[-1, 0, 0], 'медленнее'],
     [[0, 1, 0], 'вверх (к северу)'], [[0, -1, 0], 'вниз (к югу)'],
-    [[0, 0, 1], 'к камере «Сбоку»'], [[0, 0, -1], 'от камеры «Сбоку»'],
+    [[0, 0, 1], 'к точке старта корабля'], [[0, 0, -1], 'от точки старта корабля'],
   ];
   if (!f[0] && !f[1] && !f[2]) return 'Поле вдоль полёта: протон из ветра не свернёт';
   const hit = names.find(([d]) => d[0] === f[0] && d[1] === f[1] && d[2] === f[2]);
@@ -162,7 +162,7 @@ export function createHud(root, actions) {
     <button class="ib" data-a="help" title="Как играть (H)">${ICONS.help}</button>
     <button class="ib" data-a="dossier" title="Досье планеты (I)">${ICONS.info}</button>
     <button class="ib" data-a="pause" title="Меню (Esc)">${ICONS.menu}</button>
-    <div class="cam-group"><span class="cg-label">${ICONS.cam}</span><button data-cam="side" title="Сбоку">Сбоку</button><button data-cam="sun" title="От Солнца">Солнце</button><button data-cam="pole" title="Над полюсом">Полюс</button><button data-cam="bort" title="Вид из кабины станции">Борт</button></div></div>`);
+    </div>`);
   const alert = h(`<div class="alert hidden"><div class="al-eyebrow"></div><div class="al-text"></div><div class="al-bar"><i></i></div></div>`);
   const demo = h(`<div class="demo-badge hidden">ПОКАЗ · <kbd>[</kbd> <kbd>]</kbd> уровни · <kbd>D</kbd> выход</div>`);
   const flash = h(`<div class="flip-flash"></div>`);

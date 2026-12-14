@@ -215,7 +215,7 @@ export function createCockpit(scene) {
   // сама голограмма: оси совпадают с осями мира (кабина повёрнута — голограмму поворачиваем обратно)
   const holo = new THREE.Group();
   holo.position.y = 0.022;
-  holo.scale.setScalar(1.45);
+  holo.scale.setScalar(0.95);
   holoRoot.add(holo);
   const holoMat = (c, o = 0.6) => new THREE.LineBasicMaterial({ color: c, transparent: true, opacity: o, toneMapped: false, depthWrite: false });
   // линии поля B: решётка 3×3 стрелок вдоль поля
@@ -389,6 +389,14 @@ export function createCockpit(scene) {
     group.updateMatrixWorld(true);
   }
 
+  /** Кабина летит вместе с кораблём: поза глаза пилота = поза камеры. */
+  function setFromCamera(cam) {
+    group.position.copy(cam.position);
+    group.quaternion.copy(cam.quaternion);
+    inv.copy(group.quaternion).invert();
+    holo.quaternion.copy(inv);
+  }
+
   let visible = false;
   function update(t, dt, count = 0) {
     if (!visible) return;
@@ -402,7 +410,7 @@ export function createCockpit(scene) {
   }
 
   return {
-    group, setPose, setInfo, setField, update,
+    group, setPose, setFromCamera, setInfo, setField, update,
     setAspect() {},
     set visible(v) { visible = v; group.visible = v; },
     get visible() { return visible; },
