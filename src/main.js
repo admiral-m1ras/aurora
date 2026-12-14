@@ -62,8 +62,7 @@ function boot() {
 
   const scene = new THREE.Scene();
   const camera = new THREE.PerspectiveCamera(45, 1, 0.05, 1000);
-  scene.add(camera); // кабина «Борта» прикреплена к камере
-  const cockpit = createCockpit(camera);
+  const cockpit = createCockpit();
   const controls = new OrbitControls(camera, renderer.domElement);
   controls.enableDamping = true;
   controls.minDistance = 2.5;
@@ -1021,7 +1020,6 @@ function boot() {
   // --- «Борт»: вид из кабины станции — рамка иллюминатора и лёгкое покачивание (только картинка, физика не меняется)
   const bortFrame = document.createElement('div');
   bortFrame.className = 'bort-frame';
-  bortFrame.innerHTML = '<i class="bf-c tl"></i><i class="bf-c tr"></i><i class="bf-c bl"></i><i class="bf-c br"></i>';
   app.after(bortFrame);
   let bort = false;
   const bortSway = new THREE.Vector3();

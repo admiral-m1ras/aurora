@@ -1,129 +1,143 @@
-import * as THREE from 'three';
-
 /**
- * Кабина станции «Aurora» для камеры «Борт»: каркас окна, пульт с экраном силы Лоренца и пилот,
- * который сидит спиной к игроку и смотрит на планету. Всё процедурное (без внешних моделей),
- * прикреплено к камере — только картинка, на физику и клики по слотам не влияет (raycast выключен).
+ * Кабина станции «Aurora» для камеры «Борт»: каркас фонаря кабины, пульт с экраном силы Лоренца
+ * и пилот, который сидит спиной к игроку и смотрит на планету. Нарисовано силуэтом (SVG поверх
+ * картинки, без внешних моделей): тёмные формы с контровым светом от планеты, как кадр из кино.
+ * Только картинка: на физику и клики по слотам не влияет (pointer-events: none).
  */
-export function createCockpit(camera) {
-  const group = new THREE.Group();
-  group.visible = false;
-  group.renderOrder = 10;
-  camera.add(group);
+const SVG = `
+<svg class="ck-svg" viewBox="0 0 1600 900" preserveAspectRatio="xMidYMid slice" aria-hidden="true">
+  <defs>
+    <linearGradient id="ckFrame" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#070b15"/><stop offset="0.55" stop-color="#04070d"/><stop offset="1" stop-color="#020307"/>
+    </linearGradient>
+    <linearGradient id="ckDesk" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#121e30"/><stop offset="0.3" stop-color="#070c16"/><stop offset="1" stop-color="#020308"/>
+    </linearGradient>
+    <linearGradient id="ckGlass" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#9fe8ff" stop-opacity="0"/><stop offset="0.5" stop-color="#9fe8ff" stop-opacity="0.03"/><stop offset="1" stop-color="#9fe8ff" stop-opacity="0"/>
+    </linearGradient>
+    <linearGradient id="ckRim" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0" stop-color="#7ff3e0" stop-opacity="0"/><stop offset="0.55" stop-color="#7ff3e0" stop-opacity="0.15"/><stop offset="1" stop-color="#bff9ff" stop-opacity="0.9"/>
+    </linearGradient>
+    <radialGradient id="ckHelm" cx="0.62" cy="0.3" r="0.8">
+      <stop offset="0" stop-color="#1d2a3d"/><stop offset="0.45" stop-color="#0b111c"/><stop offset="1" stop-color="#04060b"/>
+    </radialGradient>
+    <linearGradient id="ckSuit" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#080d17"/><stop offset="1" stop-color="#020307"/>
+    </linearGradient>
+    <linearGradient id="ckScr" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#06202a" stop-opacity="0.95"/><stop offset="1" stop-color="#03101a" stop-opacity="0.95"/>
+    </linearGradient>
+    <filter id="ckGlow" x="-20%" y="-20%" width="140%" height="140%"><feGaussianBlur stdDeviation="6"/></filter>
+    <filter id="ckSoft" x="-10%" y="-10%" width="120%" height="120%"><feGaussianBlur stdDeviation="2.2"/></filter>
+  </defs>
 
-  const metal = new THREE.MeshStandardMaterial({ color: 0x0e131e, metalness: 0.4, roughness: 0.7 });
-  const metalDark = new THREE.MeshStandardMaterial({ color: 0x080b14, metalness: 0.3, roughness: 0.8 });
-  const trim = new THREE.MeshBasicMaterial({ color: 0x1f6f66, transparent: true, opacity: 0.7 });
-  const suit = new THREE.MeshStandardMaterial({ color: 0x141b2b, metalness: 0.1, roughness: 0.85 });
-  const shell = new THREE.MeshStandardMaterial({ color: 0x4a5568, metalness: 0.3, roughness: 0.5 });
-  const patch = new THREE.MeshBasicMaterial({ color: 0x8a5524 });
+  <!-- блик на стекле фонаря -->
+  <path d="M 380 80 L 620 76 L 300 640 L 150 640 Z" fill="url(#ckGlass)"/>
+  <path d="M 1180 84 L 1250 86 L 1060 620 L 1010 620 Z" fill="url(#ckGlass)" opacity="0.6"/>
 
-  // --- экран пульта: формула и что сейчас делает поле выбранного модуля
-  const cv = document.createElement('canvas');
-  cv.width = 512; cv.height = 256;
-  const ctx = cv.getContext('2d');
-  const tex = new THREE.CanvasTexture(cv);
-  tex.colorSpace = THREE.SRGBColorSpace;
-  const screenMat = new THREE.MeshBasicMaterial({ map: tex, transparent: true, opacity: 0.85, toneMapped: true });
+  <!-- каркас фонаря: всё, кроме окна -->
+  <path fill="url(#ckFrame)" fill-rule="evenodd" d="
+    M -400 -200 H 2000 V 1100 H -400 Z
+    M 260 74 Q 800 34 1340 74 L 1490 590 Q 1504 640 1452 648 Q 800 700 148 648 Q 96 640 110 590 Z"/>
+  <path d="M 784 40 L 816 40 L 808 120 L 792 120 Z" fill="#070b14"/>
+  <!-- кромка окна: контровой свет -->
+  <path d="M 260 74 Q 800 34 1340 74 L 1490 590 Q 1504 640 1452 648 Q 800 700 148 648 Q 96 640 110 590 Z"
+        fill="none" stroke="#7ff3e0" stroke-opacity="0.22" stroke-width="2"/>
+  <path d="M 1340 74 L 1490 590" stroke="#bff9ff" stroke-opacity="0.35" stroke-width="3" filter="url(#ckSoft)"/>
+  <g fill="#1a2536">
+    <circle cx="210" cy="200" r="4"/><circle cx="170" cy="360" r="4"/><circle cx="135" cy="510" r="4"/>
+    <circle cx="1390" cy="200" r="4"/><circle cx="1430" cy="360" r="4"/><circle cx="1465" cy="510" r="4"/>
+  </g>
+  <path d="M 60 90 L 200 40 M 1540 90 L 1400 40" stroke="#141d2c" stroke-width="3"/>
+
+  <!-- пульт -->
+  <path d="M -40 700 Q 800 664 1640 700 L 1700 960 L -100 960 Z" fill="url(#ckDesk)"/>
+  <path d="M -40 700 Q 800 664 1640 700" fill="none" stroke="#7ff3e0" stroke-opacity="0.28" stroke-width="2"/>
+  <g>
+    <rect x="58" y="728" width="30" height="12" rx="2" fill="#3fd9c4"/>
+    <rect x="98" y="728" width="30" height="12" rx="2" fill="#3fd9c4" opacity="0.4"/>
+    <rect x="138" y="728" width="30" height="12" rx="2" fill="#ffb35c"/>
+    <rect x="58" y="752" width="30" height="12" rx="2" fill="#3fd9c4" opacity="0.4"/>
+    <rect x="98" y="752" width="30" height="12" rx="2" fill="#3fd9c4"/>
+    <rect x="138" y="752" width="30" height="12" rx="2" fill="#3fd9c4" opacity="0.4"/>
+  </g>
+  <!-- радар -->
+  <g transform="translate(230 800) scale(1 0.486)">
+    <circle r="70" fill="#041218" stroke="#3fd9c4" stroke-opacity="0.5" stroke-width="3"/>
+    <circle r="42" fill="none" stroke="#3fd9c4" stroke-opacity="0.25" stroke-width="2"/>
+    <path class="ck-sweep" d="M 0 0 L 70 0 A 70 70 0 0 0 49.5 -49.5 Z" fill="#3fd9c4" opacity="0.35"/>
+    <circle class="ck-blip" cx="28" cy="-22" r="4" fill="#7dffb0"/>
+  </g>
+
+  <!-- экран «Сила Лоренца» на пульте -->
+  <g transform="translate(1010 712) skewX(-6)">
+    <rect x="-8" y="-8" width="476" height="176" rx="10" fill="#3fd9c4" opacity="0.18" filter="url(#ckGlow)"/>
+    <rect width="460" height="160" rx="6" fill="url(#ckScr)" stroke="#3fd9c4" stroke-opacity="0.75" stroke-width="2"/>
+    <text class="ck-t0" x="20" y="30">СИЛА ЛОРЕНЦА</text>
+    <text class="ck-f" x="20" y="74">F = q·(E + v×B)</text>
+    <text class="ck-l" x="20" y="104"></text>
+    <text class="ck-l" x="20" y="128"></text>
+    <text class="ck-l" x="20" y="152"></text>
+  </g>
+
+  <!-- пилот: спиной к нам, смотрит на планету -->
+  <g class="ck-pilot">
+    <path d="M 352 900 C 362 800 446 752 600 748 C 754 752 838 800 848 900 Z" fill="url(#ckSuit)"/>
+    <path d="M 600 748 C 754 752 838 800 848 900" fill="none" stroke="#bff9ff" stroke-opacity="0.55" stroke-width="3"/>
+    <path d="M 600 748 C 446 752 362 800 352 900" fill="none" stroke="#ffd08a" stroke-opacity="0.22" stroke-width="2"/>
+    <rect x="540" y="790" width="120" height="90" rx="12" fill="#0a111c" stroke="#18243a" stroke-width="2"/>
+    <rect x="556" y="806" width="36" height="6" rx="2" fill="#3fd9c4" opacity="0.6"/>
+    <rect x="556" y="818" width="22" height="6" rx="2" fill="#3fd9c4" opacity="0.3"/>
+    <ellipse cx="600" cy="748" rx="92" ry="20" fill="#0c1422" stroke="#7ff3e0" stroke-opacity="0.35" stroke-width="2"/>
+    <g class="ck-head">
+      <circle cx="600" cy="652" r="104" fill="url(#ckHelm)"/>
+      <path d="M 600 548 A 104 104 0 0 1 704 652" fill="none" stroke="url(#ckRim)" stroke-width="4"/>
+      <path d="M 630 560 A 96 96 0 0 1 690 610" fill="none" stroke="#e6fbff" stroke-opacity="0.35" stroke-width="6" stroke-linecap="round" filter="url(#ckSoft)"/>
+      <path d="M 496 652 A 104 104 0 0 1 560 556" fill="none" stroke="#ffd08a" stroke-opacity="0.25" stroke-width="3"/>
+      <circle class="ck-led" cx="600" cy="600" r="5" fill="#ff5a6e"/>
+    </g>
+  </g>
+</svg>`;
+
+export function createCockpit() {
+  const el = document.createElement('div');
+  el.className = 'cockpit';
+  el.innerHTML = SVG;
+  document.getElementById('app').after(el);
+
+  const f = el.querySelector('.ck-f');
+  const lines = [...el.querySelectorAll('.ck-l')];
+  const head = el.querySelector('.ck-head');
+  const pilot = el.querySelector('.ck-pilot');
+  const led = el.querySelector('.ck-led');
+  const sweep = el.querySelector('.ck-sweep');
+  const blip = el.querySelector('.ck-blip');
   let lastInfo = '';
-  function setInfo(lines, flipped = false) {
-    const key = lines.join('|') + flipped;
+  let visible = false;
+
+  function setInfo(ls, flipped = false) {
+    const key = ls.join('|') + flipped;
     if (key === lastInfo) return;
     lastInfo = key;
-    ctx.clearRect(0, 0, 512, 256);
-    ctx.fillStyle = 'rgba(6, 14, 24, 0.92)';
-    ctx.fillRect(0, 0, 512, 256);
-    ctx.strokeStyle = 'rgba(63, 217, 196, 0.7)';
-    ctx.lineWidth = 3;
-    ctx.strokeRect(4, 4, 504, 248);
-    ctx.fillStyle = 'rgba(63, 217, 196, 0.85)';
-    ctx.font = '600 22px monospace';
-    ctx.fillText('СИЛА ЛОРЕНЦА', 24, 42);
-    ctx.fillStyle = flipped ? '#ff6f8f' : '#7dffb0';
-    ctx.font = 'italic 46px Georgia, serif';
-    ctx.fillText(flipped ? 'F = q·(E − v×B)' : 'F = q·(E + v×B)', 24, 104);
-    ctx.fillStyle = '#dfe8f5';
-    ctx.font = '500 24px sans-serif';
-    lines.slice(0, 3).forEach((l, i) => ctx.fillText(l, 24, 156 + i * 34));
-    tex.needsUpdate = true;
+    f.textContent = flipped ? 'F = q·(E − v×B)' : 'F = q·(E + v×B)';
+    f.classList.toggle('bad', flipped);
+    lines.forEach((l, i) => { l.textContent = ls[i] ?? ''; });
   }
-
-  const parts = new THREE.Group();
-  group.add(parts);
-  const add = (geo, mat, x, y, z, rx = 0, ry = 0, rz = 0, to = parts) => {
-    const m = new THREE.Mesh(geo, mat);
-    m.position.set(x, y, z);
-    m.rotation.set(rx, ry, rz);
-    m.raycast = () => {};
-    to.add(m);
-    return m;
-  };
-
-  // каркас окна: строится на глубине D, ширина подстраивается под пропорции экрана (setAspect)
-  const D = 0.4;
-  const frame = new THREE.Group();
-  parts.add(frame);
-  const top = add(new THREE.BoxGeometry(1, 0.03, 0.02), metal, 0, 0, -D, 0, 0, 0, frame);
-  const topTrim = add(new THREE.BoxGeometry(1, 0.002, 0.021), trim, 0, 0, -D + 0.001, 0, 0, 0, frame);
-  const pillarL = add(new THREE.BoxGeometry(0.03, 1, 0.02), metal, 0, 0, -D, 0, 0, 0, frame);
-  const pillarR = add(new THREE.BoxGeometry(0.03, 1, 0.02), metal, 0, 0, -D, 0, 0, 0, frame);
-  const console_ = add(new THREE.BoxGeometry(1, 0.08, 0.12), metalDark, 0, 0, -D + 0.02, -0.55, 0, 0, frame);
-  const consoleTrim = add(new THREE.BoxGeometry(1, 0.002, 0.002), trim, 0, 0, -D + 0.06, 0, 0, 0, frame);
-  const screen = add(new THREE.PlaneGeometry(0.09, 0.045), screenMat, 0, 0, -D + 0.07, -0.35, 0, 0, frame);
-  const lamps = [];
-  for (let i = 0; i < 6; i++) {
-    const lm = new THREE.MeshBasicMaterial({ color: i % 3 === 0 ? 0x7a4a1c : 0x1a6a60 });
-    lamps.push(add(new THREE.CircleGeometry(0.0025, 10), lm, 0, 0, -D + 0.07, -0.35, 0, 0, frame));
-  }
-
-  // пилот: шлем и плечи, спиной к игроку, чуть левее центра
-  const pilot = new THREE.Group();
-  parts.add(pilot);
-  const helmet = add(new THREE.SphereGeometry(0.04, 28, 20), shell, 0, 0.03, 0, 0, 0, 0, pilot);
-  add(new THREE.TorusGeometry(0.041, 0.0035, 8, 32), trim, 0, 0.012, 0, Math.PI / 2, 0, 0, pilot);
-  add(new THREE.CircleGeometry(0.008, 16), patch, 0, 0.04, 0.0405, 0, 0, 0, pilot);
-  const shoulders = add(new THREE.CapsuleGeometry(0.032, 0.09, 6, 16), suit, 0, -0.035, 0.005, 0, 0, Math.PI / 2, pilot);
-  add(new THREE.BoxGeometry(0.03, 0.05, 0.03), suit, 0, -0.005, 0.005, 0, 0, 0, pilot);
-  add(new THREE.BoxGeometry(0.17, 0.006, 0.006), trim, 0, -0.012, 0.036, 0, 0, 0, pilot);
-  const seatL = add(new THREE.BoxGeometry(0.025, 0.09, 0.03), metalDark, -0.1, -0.04, 0.01, 0, 0, 0.12, pilot);
-  const seatR = add(new THREE.BoxGeometry(0.025, 0.09, 0.03), metalDark, 0.1, -0.04, 0.01, 0, 0, -0.12, pilot);
-  void helmet; void shoulders; void seatL; void seatR; void top; void topTrim; void consoleTrim;
-
-  // мягкий свет в кабине — чтобы пилот и пульт читались и на ночной стороне
-  const fill = new THREE.PointLight(0x9fd8ff, 0.08, 0.6, 2);
-  fill.position.set(0.05, 0.05, -0.1);
-  group.add(fill);
-
-  function setAspect(aspect) {
-    const halfH = D * Math.tan(THREE.MathUtils.degToRad(camera.fov / 2));
-    const halfW = halfH * aspect;
-    top.scale.x = topTrim.scale.x = halfW * 2.4;
-    top.position.y = topTrim.position.y = halfH - 0.004;
-    topTrim.position.y -= 0.016;
-    for (const [p, s] of [[pillarL, -1], [pillarR, 1]]) {
-      const x0 = s * halfW * 1.02, y0 = halfH, x1 = s * halfW * 0.72, y1 = -halfH * 0.5;
-      const len = Math.hypot(x1 - x0, y1 - y0);
-      p.scale.y = len;
-      p.position.set((x0 + x1) / 2, (y0 + y1) / 2, -D);
-      p.rotation.z = Math.atan2(x1 - x0, y0 - y1) * -1;
-    }
-    console_.scale.x = consoleTrim.scale.x = halfW * 2.4;
-    console_.position.y = -halfH + 0.01;
-    consoleTrim.position.y = -halfH + 0.048;
-    screen.position.set(halfW * 0.38, -halfH + 0.075, -D + 0.07);
-    lamps.forEach((l, i) => l.position.set(halfW * 0.12 + i * 0.016, -halfH + 0.045, -D + 0.075));
-    // пилот на глубине 0.3: голова в нижней трети кадра, левее центра
-    const h3 = 0.3 * Math.tan(THREE.MathUtils.degToRad(camera.fov / 2));
-    pilot.position.set(-h3 * aspect * 0.42, -h3 * 0.74, -0.3);
-    pilot.scale.setScalar(0.62);
-  }
-  setAspect(camera.aspect);
 
   function update(t) {
-    pilot.rotation.y = 0.18 + Math.sin(t * 0.4) * 0.05; // пилот смотрит на планету и чуть поворачивает голову
-    pilot.position.y += Math.sin(t * 1.3) * 0.00004;
-    lamps.forEach((l, i) => { l.material.opacity = 1; l.visible = ((t * 1.5 + i * 0.37) % 2) > 0.35; });
+    if (!visible) return;
+    // пилот чуть поворачивает голову и дышит, радар крутится, лампа на шлеме мигает
+    head.setAttribute('transform', `rotate(${(Math.sin(t * 0.4) * 2.2).toFixed(2)} 600 748)`);
+    pilot.setAttribute('transform', `translate(0 ${(Math.sin(t * 1.3) * 1.6).toFixed(2)})`);
+    led.style.opacity = (t % 1.6) < 0.25 ? 1 : 0.15;
+    sweep.setAttribute('transform', `rotate(${((t * 90) % 360).toFixed(1)})`);
+    blip.style.opacity = 0.3 + 0.7 * Math.max(0, Math.sin(t * 1.6));
   }
 
-  return { group, setAspect, setInfo, update, set visible(v) { group.visible = v; }, get visible() { return group.visible; } };
+  return {
+    group: el, setAspect() {}, setInfo, update,
+    set visible(v) { visible = v; el.classList.toggle('on', v); },
+    get visible() { return visible; },
+  };
 }
