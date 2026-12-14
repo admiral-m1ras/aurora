@@ -68,6 +68,8 @@ button.chip.danger:hover { border-color: var(--hot); color: #ffd0da; }
 .seg { display: inline-flex; border: 1px solid var(--line); border-radius: 3px; padding: 2px; gap: 2px; }
 .seg button { border: 0; min-height: 30px; padding: 5px 10px; font-size: 12.5px; background: none; }
 .seg button.on { background: rgba(60, 224, 255, 0.16); box-shadow: none; }
+.seg button.na { opacity: 0.4; }
+.z-note { margin: 8px 0 0; color: var(--ink2); }
 
 /* --- планеты-сферы (CSS) */
 .sphere { --s: 44px; width: var(--s); height: var(--s); border-radius: 50%; display: inline-block; flex: none; position: relative;

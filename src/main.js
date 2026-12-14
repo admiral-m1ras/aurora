@@ -123,6 +123,7 @@ function boot() {
   // крупный интерфейс для проектора: настройка или ?ui=150
   const uiParam = params.get('ui');
   let uiScale = uiParam && /^(100|125|150)$/.test(uiParam) ? +uiParam / 100 : (progress.uiScale ?? 1);
+  let uiFit = 1; // во сколько раз интерфейс может вырасти на этом экране (раскладка 1280×720 должна поместиться)
   let demo = params.has('demo');
 
   const hud = createHud(ui, {
@@ -161,10 +162,10 @@ function boot() {
     closeDossier: () => goBack(),
     help: () => openHelp(),
     closeHelp: () => goBack(),
-    settings: () => { returnTo = backFn(); menus.showSettings(); menus.setQuality(quality.forced); menus.setUiScale(uiScale); },
+    settings: () => { returnTo = backFn(); menus.showSettings(); menus.setQuality(quality.forced); menus.setUiScale(uiScale, uiFit); },
     closeSettings: () => goBack(),
     quality: (q) => { quality.setForced(q); progress.quality = q; saveProgress(progress); menus.setQuality(q); },
-    uiScale: (z) => { uiScale = z; progress.uiScale = z; saveProgress(progress); resize(); menus.setUiScale(z); },
+    uiScale: (z) => { uiScale = z; progress.uiScale = z; saveProgress(progress); resize(); },
     unlockAll: () => { progress.unlockAll = true; saveProgress(progress); hud.toast('Все миссии открыты'); },
     reset: () => { progress.stars = {}; progress.sci = {}; progress.unlockAll = false; progress.seen = {}; saveProgress(progress); },
     mute: () => toggleMute(),
@@ -492,6 +493,11 @@ function boot() {
       if (storm.gap <= 0) stormLaunch();
       return;
     }
+    stormAccount();
+    if (storm.hp <= 0) stormOver();
+  }
+  /** Урон и очки по приросту счёта волны с прошлого кадра. */
+  function stormAccount() {
     const sc = wave.score, T = sc.totalEnergy || 1;
     if (sc.surface > storm.lastSurf) {
       const d = ((sc.surface - storm.lastSurf) / T) * stormDamage(storm.n);
@@ -503,9 +509,11 @@ function boot() {
     // вспышка по краям не чаще нескольких раз в секунду: сила — по накопленному урону
     if (storm.hitAcc > 0.004) { hud.hit(storm.hitAcc * 20); audio.tick(); shake = Math.max(shake, Math.min(0.6, storm.hitAcc * 25)); storm.hitAcc = 0; }
     planet.setAtmosphere(Math.max(0, storm.hp));
-    if (storm.hp <= 0) stormOver();
   }
   function stormWaveDone() {
+    // волна могла закончиться в том же кадре, где последние частицы упали в атмосферу: досчитать до решения «чисто или нет»
+    stormAccount();
+    if (storm.hp <= 0) { stormOver(); return; }
     const clean = storm.waveDmg < STORM.clean;
     const bonus = Math.round(100 * storm.n * (clean ? 1 : 0.3));
     storm.score += bonus;
@@ -516,8 +524,28 @@ function boot() {
     storm.gap = STORM.gap;
     beams.show(stormBeams(storm.next));
     audio.mood('calm');
-    hud.comms(clean ? `Волна ${storm.n} отражена чисто: +${bonus}, атмосфера +${Math.round(STORM.heal * 100)}%` : `Волна ${storm.n} прошла: атмосфера −${Math.round(storm.waveDmg * 100)}%, без восстановления. +${bonus}`, 2600);
+    const why = clean || storm.waveDmg < 0.08 ? '' : stormWhy(storm.w);
+    hud.comms(clean ? `Волна ${storm.n} отражена чисто: +${bonus}, атмосфера +${Math.round(STORM.heal * 100)}%` : `Волна ${storm.n} прошла: атмосфера −${Math.round(storm.waveDmg * 100)}%, без восстановления.${why ? ` ${why}` : ` +${bonus}`}`, why ? 3900 : 2600);
     hud.alert(`Волна ${storm.n + 1} через ${STORM.gap} с · ${storm.next.title}`, storm.next.warn, STORM.gap * 1000, storm.next.kind >= 6 ? 'storm' : 'calm');
+  }
+  /** Почему волна прошла: что с модулями на пути опасного потока — физикой, а не клавишей. */
+  function stormWhy(w) {
+    const src = w.wave.source;
+    const lines = w.wave.groups.filter((g) => g.danger).map((g) => {
+      const d = g.dir ?? [1, 0, 0], k = Math.hypot(...d);
+      return [[g.x ?? src.x, g.y ?? src.y, g.z ?? src.z], d.map((x) => x / k)];
+    });
+    const near = st.layout.filter((m) => (m.kind ?? 'B') === 'B' && lines.some(([p, d]) => {
+      const c = SLOT_BY_ID[m.slot].pos, r = [c[0] - p[0], c[1] - p[1], c[2] - p[2]];
+      const t = r[0] * d[0] + r[1] * d[1] + r[2] * d[2];
+      return Math.hypot(r[0] - t * d[0], r[1] - t * d[1], r[2] - t * d[2]) < 1.25; // поток проходит через область модуля (радиус 1,2)
+    }));
+    if (!near.length) return 'На пути потока не было модуля.';
+    if (near.some((m) => m.axis === 3)) return 'Поле модуля на юг — против поля Земли: защита слабее, чем без модуля.';
+    if (near.every((m) => m.axis <= 1)) return 'Поле вдоль потока: v×B = 0 — сила не действует.';
+    if (w.kind >= 6 && near.every((m) => m.strength < 3)) return 'Поток жёсткий: радиус дуги велик — нужна сила 3.';
+    if ((w.sector === 'north' || w.sector === 'south') && near.length < 2) return 'С полюса одного модуля мало — поставь второй за первым.';
+    return '';
   }
   function stormOver() {
     storm.over = true;
@@ -1366,6 +1394,8 @@ function boot() {
     // раскладка внутри остаётся проверенной 1280×720. «Интерфейс 125/150%» (проектор) увеличивает его,
     // но не сильнее, чем помещается: внутри всегда не меньше тех же 1280×720
     const fit = Math.min(w / 1280, hgt / 720);
+    uiFit = Math.max(1, fit);
+    menus.setUiScale(uiScale, uiFit);
     const uz = fit < 0.999 ? Math.max(0.5, fit) : Math.max(1, Math.min(uiScale, fit));
     const zoomed = Math.abs(uz - 1) > 0.001;
     ui.style.zoom = zoomed ? String(uz) : '';

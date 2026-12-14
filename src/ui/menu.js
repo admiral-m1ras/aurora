@@ -163,6 +163,7 @@ export function createMenus(root, actions) {
     <div class="set-row"><span>Интерфейс</span><div class="seg z-seg">${[100, 125, 150].map((v) => `<button data-m="uiScale" data-z="${v}">${v}%</button>`).join('')}</div></div>
     <div class="set-row"><span>Миссии</span><button class="chip" data-m="unlockAll">Открыть все</button></div>
     <div class="set-row"><span>Прогресс</span><button class="chip danger" data-m="reset">Сбросить звёзды</button></div>
+    <p class="set-note z-note"></p>
     <p class="set-note">Для проектора — «Интерфейс 150%»: надписи крупнее, раскладка та же (на экране 1920×1080 — во всю ширину). Счётчик кадров — клавиша <kbd>\`</kbd> (Ё).</p>
     <div class="row center"><button class="primary" data-m="closeSettings">Готово <kbd>Esc</kbd></button></div></div></div>`);
 
@@ -276,7 +277,16 @@ export function createMenus(root, actions) {
 
   return {
     setMuteLabels,
-    setUiScale(z) { settings.querySelectorAll('[data-z]').forEach((b) => b.classList.toggle('on', +b.dataset.z === Math.round(z * 100))); },
+    /** Масштаб интерфейса; больше fit на этом экране не поместится — такие кнопки приглушены. */
+    setUiScale(z, fit = 2) {
+      settings.querySelectorAll('[data-z]').forEach((b) => {
+        b.classList.toggle('on', +b.dataset.z === Math.round(z * 100));
+        b.classList.toggle('na', +b.dataset.z / 100 > fit + 0.01);
+      });
+      settings.querySelector('.z-note').textContent = fit < 1.24
+        ? `На этом экране (${innerWidth}×${innerHeight}) интерфейс уже во всю высоту — крупнее не станет.`
+        : `Помещается до ${Math.min(150, Math.floor(fit * 100))}%.`;
+    },
     setQuality(q) { settings.querySelectorAll('[data-q]').forEach((b) => b.classList.toggle('on', b.dataset.q === (q == null ? 'auto' : String(q)))); },
     showTitle({ next, done, total, stars, maxStars }) {
       const t = done === 0 ? 'Начать миссию' : done >= total ? 'Пройти миссию снова' : 'Продолжить';

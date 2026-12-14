@@ -71,3 +71,11 @@ test('шторм: перенос щита под угрозу держит 18 в
     assert.ok(active >= wall + 3, `seed ${seed}: активная игра ${active}, стена ${wall}`);
   }
 });
+
+test('шторм: поле на север складывается с полем Земли и держит поток, на юг — хуже, чем без модуля', () => {
+  const w = stormWave(1, 1);
+  const none = frac(w, []);
+  assert.ok(frac(w, [{ slot: 's0_0', axis: 2, strength: 3 }]) < 0.03, '+Y держит');
+  assert.ok(frac(w, [{ slot: 's0_0', axis: 3, strength: 3 }]) > none + 0.05, '−Y ослабляет защиту');
+  assert.ok(frac(w, [{ slot: 's0_0', axis: 0, strength: 3 }]) > none - 0.1, 'поле вдоль потока почти не действует: v×B = 0');
+});
