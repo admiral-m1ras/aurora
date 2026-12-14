@@ -31,3 +31,11 @@ for (const level of LEVELS) {
     });
   }
 }
+
+test('кампания: максимальная сила — не ответ (дуга слишком тугая, поток врезается в планету)', () => {
+  for (const id of [2, 3, 9]) {
+    const lv = LEVELS.find((l) => l.id === id);
+    const maxed = lv.solution.map((m) => ({ ...m, strength: 3 }));
+    assert.equal(runHeadless(lv, maxed, { flips: lv.flips }).result.win, false, `миссия ${id}`);
+  }
+});
