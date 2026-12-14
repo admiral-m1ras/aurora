@@ -1,6 +1,8 @@
 // «Солнечный шторм»: бесконечные волны на Землю. Тот же WaveRun и та же физика, что в миссиях;
 // здесь только расписание волн, урон атмосфере, очки и энергия модулей. Без рендера — проверяется в node.
 import { mulberry32 } from '../physics/sim.js';
+import { AXES } from '../physics/fields.js';
+import { SLOT_BY_ID } from './slots.js';
 
 export const STORM_LEVEL = {
   id: 'storm',
@@ -119,4 +121,39 @@ export function stormBeams(w) {
   }
   // опасный и спокойный из одной точки: рисуем опасный
   return out.filter((b) => b.danger || !out.some((o) => o.danger && o.pos.join(',') === b.pos.join(',')));
+}
+
+const cos3 = (a, b) => (a[0] * b[0] + a[1] * b[1] + a[2] * b[2]) / (Math.hypot(a[0], a[1], a[2]) * Math.hypot(b[0], b[1], b[2]) || 1);
+
+/**
+ * Почему волна прошла — для ЦУП: что с магнитными модулями на пути опасного потока.
+ * Сравнивает поле модуля с настоящим направлением потока (у диагональных потоков поле ±X — не «вдоль»)
+ * и с полем планеты в точке модуля (у экватора оно на север, у ±45° уже нет).
+ * @param {object} w волна stormWave; layout — раскладка [{slot, axis, strength, kind}]
+ * @param {(x:number, y:number, z:number, out:number[]) => number[]} earthB поле планеты без модулей
+ */
+export function stormWhy(w, layout, earthB) {
+  const src = w.wave.source;
+  const lines = w.wave.groups.filter((g) => g.danger).map((g) => {
+    const d = g.dir ?? [1, 0, 0], k = Math.hypot(d[0], d[1], d[2]);
+    return [[g.x ?? src.x, g.y ?? src.y, g.z ?? src.z], [d[0] / k, d[1] / k, d[2] / k]];
+  });
+  const near = [];
+  for (const m of layout) {
+    if ((m.kind ?? 'B') !== 'B') continue;
+    const c = SLOT_BY_ID[m.slot].pos;
+    // поток проходит через область модуля (радиус 1,2)
+    const hit = lines.find(([p, d]) => {
+      const r = [c[0] - p[0], c[1] - p[1], c[2] - p[2]], t = r[0] * d[0] + r[1] * d[1] + r[2] * d[2];
+      return Math.hypot(r[0] - t * d[0], r[1] - t * d[1], r[2] - t * d[2]) < 1.25;
+    });
+    if (hit) near.push({ m, c, d: hit[1], b: AXES[m.axis].v });
+  }
+  if (!near.length) return 'На пути потока не было модуля.';
+  const be = [0, 0, 0];
+  if (near.some(({ c, b }) => cos3(b, earthB(c[0], c[1], c[2], be)) < -0.5)) return 'Поле модуля против поля Земли: они гнут поток в разные стороны, и он доходит до планеты.';
+  if (near.every(({ d, b }) => Math.abs(cos3(b, d)) > 0.9)) return 'Поле вдоль потока: v×B = 0 — сила не действует.';
+  if (w.kind >= 6 && near.every(({ m }) => m.strength < 3)) return 'Поток жёсткий: радиус дуги велик — нужна сила 3.';
+  if ((w.sector === 'north' || w.sector === 'south') && near.length < 2) return 'С полюса одного модуля мало — поставь второй за первым.';
+  return 'Сила q·v×B уводит поток от Земли недостаточно — поверни поле или прибавь силу.';
 }
