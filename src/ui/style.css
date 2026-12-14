@@ -332,8 +332,14 @@ button.chip.danger:hover { border-color: var(--hot); color: #ffd0da; }
 
 /* «Борт»: рамка иллюминатора поверх сцены, под интерфейсом */
 .bort-frame { position: fixed; inset: 0; pointer-events: none; opacity: 0; transition: opacity 0.9s ease;
-  background: radial-gradient(ellipse 78% 82% at 50% 50%, rgba(2, 4, 11, 0) 62%, rgba(2, 4, 11, 0.55) 86%, rgba(2, 4, 11, 0.9) 100%);
-  box-shadow: inset 0 0 0 10px rgba(14, 20, 34, 0.85), inset 0 0 0 11px rgba(127, 243, 224, 0.18); }
+  background: radial-gradient(ellipse 70% 70% at 50% 45%, rgba(2, 4, 11, 0) 55%, rgba(2, 4, 11, 0.45) 100%); }
+.cockpit { position: fixed; inset: 0; pointer-events: none; opacity: 0; transition: opacity 0.9s ease; }
+.cockpit.on { opacity: 1; }
+.ck-svg { width: 100%; height: 100%; display: block; }
+.ck-svg text { font-family: var(--mono, monospace); fill: #dfe8f5; font-size: 17px; }
+.ck-svg .ck-t0 { fill: #3fd9c4; font-size: 15px; font-weight: 600; letter-spacing: 0.2em; }
+.ck-svg .ck-f { fill: #7dffb0; font: italic 36px Georgia, serif; }
+.ck-svg .ck-f.bad { fill: #ff6f8f; }
 .bort-frame.on { opacity: 1; }
 .bf-c { position: absolute; width: 46px; height: 46px; border: 2px solid rgba(127, 243, 224, 0.55); }
 .bf-c.tl { left: 26px; top: 26px; border-right: 0; border-bottom: 0; }

@@ -30,7 +30,9 @@ import { createGate } from './render/gate.js';
 import { createShockwave } from './render/shockwave.js';
 import { createQuality } from './render/quality.js';
 import { loadModels, addModelLighting, getModel } from './render/models.js';
-import { createHud, winTitle } from './ui/hud.js';
+import { createHud, winTitle, effectText } from './ui/hud.js';
+import { createCockpit } from './render/cockpit.js';
+import { AXES } from './physics/fields.js';
 import { createMenus } from './ui/menu.js';
 import { runIntro, initCursor } from './ui/fx.js';
 import { loadFonts } from './ui/fonts.js';
@@ -52,6 +54,8 @@ function boot() {
     document.body.innerHTML = '<div class="nowebgl"><div>Браузер не поддерживает WebGL2, без него «Aurora» не запустится.<br>Откройте игру в свежем Chrome или Edge и проверьте, что аппаратное ускорение включено (Настройки → Система).</div></div>';
     return;
   }
+  const SHIP_MIN = 5.4, SHIP_PITCH = -0.1; // корабль не подлетает ближе внешней оболочки слотов
+  let shipHinted = false;
   const app = document.getElementById('app');
   const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
   renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
@@ -60,10 +64,12 @@ function boot() {
 
   const scene = new THREE.Scene();
   const camera = new THREE.PerspectiveCamera(45, 1, 0.05, 1000);
+  const cockpit = createCockpit(scene);
   const controls = new OrbitControls(camera, renderer.domElement);
   controls.enableDamping = true;
-  controls.minDistance = 2.5;
+  controls.minDistance = SHIP_MIN;
   controls.maxDistance = 45;
+  controls.enablePan = false; // правая кнопка — оглядеться в кабине
   controls.autoRotateSpeed = 0.35;
 
   const post = createPost(renderer, scene, camera);
@@ -335,11 +341,11 @@ function boot() {
     const rectAt = (name, under) => () => { const r = hud.rectOf(name); return r ? [r.left + r.width / 2, under ? r.bottom - 8 : r.top + r.height / 2, under ? r.height / 2 + 10 : Math.min(70, Math.max(r.width, r.height) / 2 + 6)] : null; };
     if (level.id === 1 && !seen.tutorial) {
       coach.start([
-        { id: 'hover', until: 'hover', anchor: slotAt('s60_0'), text: 'Наведи курсор на <b>светящийся слот</b> над планетой. Призрак модуля и пунктир покажут, куда полетят протоны.' },
-        { id: 'place', until: 'place', anchor: slotAt('s60_0'), text: '<b>Клик</b> — поставить модуль сюда.' },
-        { id: 'aim', until: 'ready', anchor: slotAt('s60_0'), text: 'Пунктир должен упереться в <b style="color:var(--a1)">зелёное кольцо</b> — северный овал. <kbd>Q</kbd> <kbd>E</kbd> — поле, <kbd>1</kbd> <kbd>2</kbd> <kbd>3</kbd> — сила, модуль можно <b>перетащить</b>.' },
-        { id: 'wave', until: 'wave', anchor: rectAt('wave'), below: true, text: () => `<b>Отлично!</b> Сила q·v×B теперь гнёт поток к полюсу. Прогноз: в северный овал попадёт ≈${Math.round((aim.ready ?? 0) * 100)}% энергии при цели ${Math.round(level.goal.target * 100)}%. <kbd>Пробел</kbd> — пустить волну.` },
-        { id: 'watch', until: 'end', anchor: null, text: 'Смотри, как поле закручивает протоны. <b>Клик по частице</b> откроет лабораторию: там считается радиус дуги r = m·v⊥ / (|q|·B).' },
+        { id: 'hover', until: 'hover', anchor: slotAt('s60_0'), text: 'Наведи курсор на <b>светящийся слот</b> над планетой.' },
+        { id: 'place', until: 'place', anchor: slotAt('s60_0'), text: '<b>Клик</b> — поставить модуль.' },
+        { id: 'aim', until: 'ready', anchor: slotAt('s60_0'), text: 'Крути поле <kbd>Q</kbd> <kbd>E</kbd>, пока пунктир не попадёт в <b style="color:var(--a1)">зелёное кольцо</b>.' },
+        { id: 'wave', until: 'wave', anchor: rectAt('wave'), below: true, text: () => `<b>Есть!</b> Прогноз ≈${Math.round((aim.ready ?? 0) * 100)}%, цель ${Math.round(level.goal.target * 100)}%. <kbd>Пробел</kbd> — волна.` },
+        { id: 'watch', until: 'end', anchor: null, text: 'Поле гнёт протоны к полюсу — это сила Лоренца.' },
       ]);
     } else if (level.id === 6 && !seen.e) {
       seen.e = true;
@@ -563,7 +569,7 @@ function boot() {
   // --- Катсцены: вступление миссии, кадр победы, финал, шторм. Пробел, Enter, Esc или клик — пропустить.
   let cine = null;
   const fovBase = camera.fov;
-  let fovAnim = null, shake = 0;
+  let fovAnim = null, shake = 0, bullet = 0;
   const shakeOff = new THREE.Vector3();
   const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)').matches;
   /** Субтитры по очереди: время на строку — по длине текста, как в кино. */
@@ -582,6 +588,7 @@ function boot() {
       const run = () => {
         if (sh.cut) { setBort(false); fly = null; camera.position.set(...sh.cut[0]); controls.target.set(...sh.cut[1]); controls.autoRotate = false; if (sh.at > 0) { hud.cutFlash(); audio.hit(); } }
         if (sh.to) flyToPos(sh.to[0], sh.to[1], sh.dur, sh.arc ?? 0);
+        if (sh.bort) setBort(true);
         if (sh.after) { if (fly) fly.after = sh.after; else sh.after(); }
         if (sh.fov) fovAnim = { from: sh.fov[0], to: sh.fov[1], t: 0, dur: sh.fovDur ?? sh.dur };
       };
@@ -617,9 +624,29 @@ function boot() {
       { at: D * 0.72, to: [sideP.pos, sideP.target], dur: D * 0.28, arc: 1.6, fov: [40, fovBase] },
     ];
   }
+  function prologueCut(then) {
+    const { subs, end } = subsTimeline(SCRIPT[level.id].prologue, 1.6);
+    const D = end + 0.8;
+    const p = PRESETS.bort;
+    // камера медленно подаётся вперёд внутри кабины — к креслу пилота
+    const back = new THREE.Vector3(...p.pos).sub(new THREE.Vector3(...p.target)).normalize().multiplyScalar(0.3).add(new THREE.Vector3(...p.pos));
+    back.y += 0.06;
+    sun.flare(1.6);
+    audio.intro(false);
+    playCut({ onSub: () => audio.blip(), kind: 'intro', dur: D, titleOut: 3.4, subs, eyebrow: 'Пролог', title: 'Станция «Aurora»', tag: '', loc: 'орбита Земли' },
+      [{ at: 0, cut: [back.toArray(), p.target], to: [p.pos, p.target], dur: D, bort: true }], then, then);
+  }
   function introCut(then) {
     const isStorm = !!level.storm;
     const lines = (isStorm ? SCRIPT.storm : SCRIPT[level.id])?.intro ?? [];
+    // пролог: один раз, перед самой первой миссией — из кабины станции «Aurora», потом обычное вступление
+    const seen = progress.seen ?? (progress.seen = {});
+    if (!isStorm && !demo && SCRIPT[level.id]?.prologue && !seen.prologue) {
+      seen.prologue = true;
+      saveProgress(progress);
+      prologueCut(() => introCut(then));
+      return;
+    }
     const { subs, end } = subsTimeline(demo ? lines.slice(0, 1) : lines, demo ? 0.8 : 1.3);
     const D = Math.max(demo ? 3.2 : 5, end + 0.4);
     sun.flare();
@@ -994,19 +1021,21 @@ function boot() {
     bort: { pos: [4.2, 2.6, 6.2], target: [-2.2, -0.2, -0.6] },
   };
   const presetOrder = ['side', 'sun', 'pole', 'bort'];
+  cockpit.setPose(PRESETS.bort.pos, PRESETS.bort.target);
+  const bortEye = new THREE.Vector3(...PRESETS.bort.pos);
+  const look = { yaw: 0, pitch: 0, ty: 0, tp: 0, drag: null };
   let presetIdx = 0;
   let fly = null;
   // --- «Борт»: вид из кабины станции — рамка иллюминатора и лёгкое покачивание (только картинка, физика не меняется)
   const bortFrame = document.createElement('div');
   bortFrame.className = 'bort-frame';
-  bortFrame.innerHTML = '<i class="bf-c tl"></i><i class="bf-c tr"></i><i class="bf-c bl"></i><i class="bf-c br"></i><div class="bf-label">Борт «Aurora» · вид из кабины</div>';
   app.after(bortFrame);
   let bort = false;
   const bortSway = new THREE.Vector3();
   function setBort(v) {
     if (bort === v) return;
     bort = v;
-    bortFrame.classList.toggle('on', v);
+    look.yaw = look.pitch = look.ty = look.tp = 0; look.drag = null;
     if (!v) { camera.position.sub(bortSway); bortSway.set(0, 0, 0); }
   }
   function flyTo(name, dur, arc = 0) {
@@ -1016,7 +1045,7 @@ function boot() {
     flyToPos(p.pos, p.target, dur ?? (name === 'bort' ? 1.4 : undefined), name === 'bort' && !arc ? 0.8 : arc);
     if (name === 'bort') {
       setBort(true);
-      if (mode === 'play' && !cine) hud.toast('Вид из кабины станции «Aurora». C — другие камеры', 2400);
+      if (mode === 'play' && !cine) hud.toast('Ты в кабине станции «Aurora». Тяни мышью — оглядеться. C — другие камеры', 3000);
     }
   }
   function flyToPos(pos, target, dur = demo ? 0.55 : 0.9, arc = 0) {
@@ -1121,7 +1150,7 @@ function boot() {
     if (!follow) return;
     follow = null;
     controls.enabled = true;
-    controls.minDistance = 2.5;
+    controls.minDistance = SHIP_MIN;
     document.body.classList.remove('following');
     if (flyBack) flyTo('side', 1.4, 0.6);
   }
@@ -1303,6 +1332,14 @@ function boot() {
   window.addEventListener('blur', endDrag);
 
   canvas.addEventListener('contextmenu', (e) => e.preventDefault());
+  // кабина: перетаскивание мышью поворачивает голову пилота (модуль под курсором по-прежнему тащится)
+  canvas.addEventListener('pointerdown', (e) => { if (e.button === 2 && mode === 'play' && !drag && !cine) look.drag = [e.clientX, e.clientY, look.ty, look.tp]; });
+  window.addEventListener('pointermove', (e) => {
+    if (!look.drag || drag) return;
+    look.ty = THREE.MathUtils.clamp(look.drag[2] - (e.clientX - look.drag[0]) * 0.004, -1.1, 1.1);
+    look.tp = THREE.MathUtils.clamp(look.drag[3] - (e.clientY - look.drag[1]) * 0.004, -0.55, 0.45);
+  });
+  window.addEventListener('pointerup', () => { look.drag = null; });
   canvas.addEventListener('wheel', (e) => {
     if (mode !== 'play' || !(hoverModule || hoverSlot)) return;
     e.preventDefault();
@@ -1376,7 +1413,7 @@ function boot() {
     else if (k === 'KeyU') toggleClean();
     else if (k === 'KeyX') toggleBlind();
     else if (k === 'KeyB') toggleCompare();
-    else if (k === 'KeyC') flyTo(presetOrder[(presetIdx + 1) % presetOrder.length]);
+    else if (k === 'KeyC') { flyTo('side', 1.2, 0.6); hud.toast('Корабль вернулся на исходную точку', 1800); }
     else if ((k === 'Delete' || k === 'Backspace') && st.selected) { if (editable('remove')) { pushUndo(); st.remove(st.selected); audio.remove(); layoutChanged(); } }
   });
 
@@ -1392,6 +1429,7 @@ function boot() {
     renderer.setSize(w, hgt);
     post.setSize(w, hgt);
     camera.aspect = w / hgt;
+    cockpit.setAspect(camera.aspect);
     // окно меньше 1280×720 (встраивание на страницу, маленький ноутбук): интерфейс уменьшается целиком,
     // раскладка внутри остаётся проверенной 1280×720. «Интерфейс 125/150%» (проектор) увеличивает его,
     // но не сильнее, чем помещается: внутри всегда не меньше тех же 1280×720
@@ -1438,8 +1476,25 @@ function boot() {
     else if (followWait) updateFollowWait(dt);
     camera.position.sub(bortSway); bortSway.set(0, 0, 0);
     controls.update();
-    if (bort && !fly) {
-      bortSway.set(Math.sin(t * 0.53) * 0.035, Math.sin(t * 0.71 + 1) * 0.025, Math.cos(t * 0.37) * 0.03);
+    // корабль: в игре камера — это всегда глаз пилота в кабине. Мышь — лететь вокруг планеты (OrbitControls),
+    // колесо — ближе/дальше, правая кнопка — повернуть голову. В катсценах — внешние кадры (кроме кадров из кабины).
+    const ship = mode === 'play' && !follow && !followWait && (!cine || bort) && camera.position.distanceTo(controls.target) > SHIP_MIN - 0.6;
+    cockpit.visible = ship;
+    if (ship) {
+      camera.rotateX(SHIP_PITCH); // нос корабля чуть ниже планеты: пульт не закрывает нижние слоты
+      cockpit.setFromCamera(camera);
+      if (!shipHinted && !cine && !menus.anyOpen) { shipHinted = true; hud.toast('Ты в кабине корабля. Тяни мышью — лети вокруг планеты, колесо — ближе/дальше, правая кнопка — оглядеться, C — на исходную', 5200); }
+      const lk = 1 - Math.exp(-dt * 10);
+      look.yaw += (look.ty - look.yaw) * lk; look.pitch += (look.tp - look.pitch) * lk;
+      camera.rotateY(look.yaw); camera.rotateX(look.pitch);
+      cockpit.update(t, dt, sim?.count ?? 0);
+      const sel = st?.find(st.selected) ?? st?.layout?.[0];
+      cockpit.setField(sel?.kind ?? 'B', sel ? AXES[sel.axis].v : [0, 0, -1], sel?.strength ?? 1, sign, !sel);
+      cockpit.setInfo(sel ? [`Модуль ${sel.kind ?? 'B'} · ${AXES[sel.axis].name} · сила ${sel.strength}`, ...effectText(sel.kind ?? 'B', sel.axis, sign).split(', ')]
+        : wave ? ['Волна идёт: поле поворачивает', 'заряды, а не разгоняет их'] : ['Выбери модуль —', 'здесь будет его сила'], sign < 0);
+    }
+    if (ship && !fly) {
+      bortSway.set(Math.sin(t * 0.53) * 0.006, Math.sin(t * 0.71 + 1) * 0.004, Math.cos(t * 0.37) * 0.005);
       camera.position.add(bortSway);
     }
     // объектив катсцены: плавный наезд или отъезд
@@ -1468,7 +1523,10 @@ function boot() {
     const paused = mode === 'play' && menus.anyOpen;
     let sampled = false;
     if (phase === 'running' && wave && !paused) {
-      const scale = storm ? 1 : follow ? 0.3 : lab.open ? 0.12 : slow ? 0.2 : 1;
+      // замедление в момент, когда загорается сияние (только темп показа: физика идёт тем же шагом)
+      const bt = bullet > 0 && !reducedMotion ? 0.28 + 0.72 * Math.max(0, 1 - bullet / 1.2) ** 2 : 1;
+      if (bullet > 0) bullet -= dt;
+      const scale = (storm ? 1 : follow ? 0.3 : lab.open ? 0.12 : slow ? 0.2 : 1) * bt;
       acc += dt * scale;
       let n = 0;
       while (acc >= PHYS_DT && n < 6) {
@@ -1510,6 +1568,7 @@ function boot() {
       if (!level.sandbox && !level.storm && (g.type === 'aurora' || g.type === 'split') && !auroraLit && evaluate(level, wave.score, st.layout, false).value >= g.target) {
         auroraLit = true;
         audio.aurora();
+        bullet = 1.6; post.hit(0.9); shake = Math.max(shake, 0.35);
         note('aurora', g.parts ? 'Северный овал горит. Теперь — буря.' : 'Есть сияние! Овал набрал цель.');
         hud.banner('Есть сияние', 'овал набрал цель', 'good', 1700);
       }
@@ -1525,8 +1584,8 @@ function boot() {
       post.bloom.strength = 0.75 - 0.35 * followDim;
       renderer.toneMappingExposure = 1 - 0.2 * followDim;
     }
-    if (shk) camera.position.add(shakeOff);
-    post.render();
+    if (shk) { camera.position.add(shakeOff); post.hit(shake * 0.7); }
+    post.render(t, dt);
     if (shk) camera.position.sub(shakeOff);
     requestAnimationFrame(frame);
   }
