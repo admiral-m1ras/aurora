@@ -1,6 +1,34 @@
 // Солнце: шейдер с грануляцией, корона-билборд, вспышки при выпуске волны.
 import * as THREE from 'three';
 import { NOISE } from './glsl.js';
+import { Lensflare, LensflareElement } from 'three/examples/jsm/objects/Lensflare.js';
+
+/** Текстура блика объектива: мягкий круг или шестиугольник (как от диафрагмы), нарисовано в коде. */
+function flareTex(kind, size = 128) {
+  const c = document.createElement('canvas');
+  c.width = c.height = size;
+  const g = c.getContext('2d');
+  const h = size / 2;
+  if (kind === 'hex') {
+    g.beginPath();
+    for (let i = 0; i < 6; i++) { const a = Math.PI / 3 * i + Math.PI / 6; g.lineTo(h + Math.cos(a) * h * 0.9, h + Math.sin(a) * h * 0.9); }
+    g.closePath();
+    const gr = g.createRadialGradient(h, h, 0, h, h, h);
+    gr.addColorStop(0, 'rgba(255,255,255,0.35)'); gr.addColorStop(0.8, 'rgba(255,255,255,0.55)'); gr.addColorStop(1, 'rgba(255,255,255,0.2)');
+    g.fillStyle = gr; g.fill();
+  } else if (kind === 'ring') {
+    const gr = g.createRadialGradient(h, h, h * 0.6, h, h, h);
+    gr.addColorStop(0, 'rgba(255,255,255,0)'); gr.addColorStop(0.75, 'rgba(255,255,255,0.5)'); gr.addColorStop(1, 'rgba(255,255,255,0)');
+    g.fillStyle = gr; g.fillRect(0, 0, size, size);
+  } else {
+    const gr = g.createRadialGradient(h, h, 0, h, h, h);
+    gr.addColorStop(0, 'rgba(255,255,255,1)'); gr.addColorStop(0.2, 'rgba(255,255,255,0.45)'); gr.addColorStop(1, 'rgba(255,255,255,0)');
+    g.fillStyle = gr; g.fillRect(0, 0, size, size);
+  }
+  const t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.SRGBColorSpace;
+  return t;
+}
 
 const sunVert = /* glsl */ `
 varying vec3 vObj; varying vec3 vN; varying vec3 vW;
@@ -65,6 +93,17 @@ export function createSun(radius = 3.5) {
   }));
   corona.renderOrder = -1;
   group.add(corona);
+  // блики объектива: Солнце за планетой — блики гаснут сами (проверка глубины в Lensflare)
+  const glow = flareTex('glow', 256), hex = flareTex('hex'), ring = flareTex('ring');
+  const lens = new Lensflare();
+  lens.addElement(new LensflareElement(glow, 420, 0, new THREE.Color(1.0, 0.72, 0.4)));
+  lens.addElement(new LensflareElement(hex, 60, 0.35, new THREE.Color(0.2, 0.55, 0.5)));
+  lens.addElement(new LensflareElement(hex, 90, 0.55, new THREE.Color(0.55, 0.33, 0.15)));
+  lens.addElement(new LensflareElement(ring, 170, 0.75, new THREE.Color(0.18, 0.3, 0.55)));
+  lens.addElement(new LensflareElement(hex, 45, 0.92, new THREE.Color(0.3, 0.6, 0.42)));
+  lens.addElement(new LensflareElement(glow, 120, 1.15, new THREE.Color(0.55, 0.4, 0.3)));
+  lens.raycast = () => {};
+  group.add(lens);
   let flare = 0;
   return {
     group,

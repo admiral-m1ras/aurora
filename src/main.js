@@ -566,7 +566,7 @@ function boot() {
   // --- Катсцены: вступление миссии, кадр победы, финал, шторм. Пробел, Enter, Esc или клик — пропустить.
   let cine = null;
   const fovBase = camera.fov;
-  let fovAnim = null, shake = 0;
+  let fovAnim = null, shake = 0, bullet = 0;
   const shakeOff = new THREE.Vector3();
   const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)').matches;
   /** Субтитры по очереди: время на строку — по длине текста, как в кино. */
@@ -1496,7 +1496,10 @@ function boot() {
     const paused = mode === 'play' && menus.anyOpen;
     let sampled = false;
     if (phase === 'running' && wave && !paused) {
-      const scale = storm ? 1 : follow ? 0.3 : lab.open ? 0.12 : slow ? 0.2 : 1;
+      // замедление в момент, когда загорается сияние (только темп показа: физика идёт тем же шагом)
+      const bt = bullet > 0 && !reducedMotion ? 0.28 + 0.72 * Math.max(0, 1 - bullet / 1.2) ** 2 : 1;
+      if (bullet > 0) bullet -= dt;
+      const scale = (storm ? 1 : follow ? 0.3 : lab.open ? 0.12 : slow ? 0.2 : 1) * bt;
       acc += dt * scale;
       let n = 0;
       while (acc >= PHYS_DT && n < 6) {
@@ -1538,6 +1541,7 @@ function boot() {
       if (!level.sandbox && !level.storm && (g.type === 'aurora' || g.type === 'split') && !auroraLit && evaluate(level, wave.score, st.layout, false).value >= g.target) {
         auroraLit = true;
         audio.aurora();
+        bullet = 1.6; post.hit(0.9); shake = Math.max(shake, 0.35);
         note('aurora', g.parts ? 'Северный овал горит. Теперь — буря.' : 'Есть сияние! Овал набрал цель.');
         hud.banner('Есть сияние', 'овал набрал цель', 'good', 1700);
       }
@@ -1553,8 +1557,8 @@ function boot() {
       post.bloom.strength = 0.75 - 0.35 * followDim;
       renderer.toneMappingExposure = 1 - 0.2 * followDim;
     }
-    if (shk) camera.position.add(shakeOff);
-    post.render();
+    if (shk) { camera.position.add(shakeOff); post.hit(shake * 0.7); }
+    post.render(t, dt);
     if (shk) camera.position.sub(shakeOff);
     requestAnimationFrame(frame);
   }
