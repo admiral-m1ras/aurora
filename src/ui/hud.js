@@ -162,7 +162,7 @@ export function createHud(root, actions) {
     <button class="ib" data-a="help" title="Как играть (H)">${ICONS.help}</button>
     <button class="ib" data-a="dossier" title="Досье планеты (I)">${ICONS.info}</button>
     <button class="ib" data-a="pause" title="Меню (Esc)">${ICONS.menu}</button>
-    <div class="cam-group"><span class="cg-label">${ICONS.cam}</span><button data-cam="side" title="Сбоку">Сбоку</button><button data-cam="sun" title="От Солнца">Солнце</button><button data-cam="pole" title="Над полюсом">Полюс</button></div></div>`);
+    <div class="cam-group"><span class="cg-label">${ICONS.cam}</span><button data-cam="side" title="Сбоку">Сбоку</button><button data-cam="sun" title="От Солнца">Солнце</button><button data-cam="pole" title="Над полюсом">Полюс</button><button data-cam="bort" title="Вид из кабины станции">Борт</button></div></div>`);
   const alert = h(`<div class="alert hidden"><div class="al-eyebrow"></div><div class="al-text"></div><div class="al-bar"><i></i></div></div>`);
   const demo = h(`<div class="demo-badge hidden">ПОКАЗ · <kbd>[</kbd> <kbd>]</kbd> уровни · <kbd>D</kbd> выход</div>`);
   const flash = h(`<div class="flip-flash"></div>`);
