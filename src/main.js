@@ -538,12 +538,13 @@ function boot() {
     const near = st.layout.filter((m) => (m.kind ?? 'B') === 'B' && lines.some(([p, d]) => {
       const c = SLOT_BY_ID[m.slot].pos, r = [c[0] - p[0], c[1] - p[1], c[2] - p[2]];
       const t = r[0] * d[0] + r[1] * d[1] + r[2] * d[2];
-      return Math.hypot(r[0] - t * d[0], r[1] - t * d[1], r[2] - t * d[2]) < 1.8;
+      return Math.hypot(r[0] - t * d[0], r[1] - t * d[1], r[2] - t * d[2]) < 1.25; // поток проходит через область модуля (радиус 1,2)
     }));
     if (!near.length) return 'На пути потока не было модуля.';
     if (near.some((m) => m.axis === 3)) return 'Поле модуля на юг — против поля Земли: защита слабее, чем без модуля.';
     if (near.every((m) => m.axis <= 1)) return 'Поле вдоль потока: v×B = 0 — сила не действует.';
     if (w.kind >= 6 && near.every((m) => m.strength < 3)) return 'Поток жёсткий: радиус дуги велик — нужна сила 3.';
+    if ((w.sector === 'north' || w.sector === 'south') && near.length < 2) return 'С полюса одного модуля мало — поставь второй за первым.';
     return '';
   }
   function stormOver() {
